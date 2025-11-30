@@ -1,0 +1,54 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Student {
+  id               String     @id @default(cuid())
+  name             String
+  email            String     @unique
+  cohort           String
+  level            String
+  participation    Int        @default(0)
+  attendance       Int        @default(0)
+  tasksCompleted   Int        @default(0)
+  tasksAssigned    Int        @default(0)
+  writingScore     Int        @default(0)
+  speakingScore    Int        @default(0)
+  listeningScore   Int        @default(0)
+  vocabularyScore  Int        @default(0)
+  lastActiveAt     DateTime   @default(now())
+  currentTask      String?
+  aiFeedback       String?
+  activityFeed     ActivityEvent[]
+  submissions      Submission[]
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+}
+
+model Submission {
+  id          String   @id @default(cuid())
+  student     Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  studentId   String
+  type        String
+  status      String
+  score       Int?
+  feedback    String?
+  content     String?
+  submittedAt DateTime @default(now())
+  createdAt   DateTime @default(now())
+}
+
+model ActivityEvent {
+  id        String   @id @default(cuid())
+  student   Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  studentId String
+  summary   String
+  category  String
+  impact    String
+  timestamp DateTime @default(now())
+}
