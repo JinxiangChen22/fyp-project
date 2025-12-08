@@ -378,3 +378,62 @@ export function getCoherenceLevelLabel(level: 'low' | 'medium' | 'high'): string
     case 'high': return 'Strong Connection';
   }
 }
+
+// ============================================================================
+// Quick Fix Functions
+// ============================================================================
+
+/**
+ * Get recommended transition word based on source argument type
+ * Returns a single best transition word for the Quick Fix feature
+ */
+export function getRecommendedTransition(
+  sourceType: ClassificationType,
+  targetType: ClassificationType
+): { word: string; category: string } {
+  // Counter arguments/evidence need contrast markers
+  if (sourceType === 'counter_argument' || sourceType === 'counter_evidence') {
+    return { word: 'However', category: 'contrast' };
+  }
+
+  // Evidence needs evidence markers
+  if (sourceType === 'supporting_evidence') {
+    return { word: 'For example', category: 'evidence' };
+  }
+
+  // Key points supporting main argument need cause/result markers
+  if (sourceType === 'key_point' && targetType === 'main_argument') {
+    return { word: 'Therefore', category: 'cause' };
+  }
+
+  // Discussion/elaboration
+  if (sourceType === 'discussion') {
+    return { word: 'Specifically', category: 'elaboration' };
+  }
+
+  // Default: addition marker
+  return { word: 'Furthermore', category: 'addition' };
+}
+
+/**
+ * Apply transition word to text
+ * Inserts the transition word at the beginning of the text
+ */
+export function applyTransitionToText(text: string, transition: string): string {
+  const trimmed = text.trim();
+  if (!trimmed) return transition + ', ';
+
+  // Check if text already starts with a transition word
+  const lowerText = trimmed.toLowerCase();
+  const hasExistingTransition = ALL_TRANSITION_WORDS.some(tw => lowerText.startsWith(tw));
+  if (hasExistingTransition) {
+    return trimmed; // Don't add another transition
+  }
+
+  // Capitalize first letter of original text becomes lowercase after transition
+  const firstChar = trimmed[0];
+  const restOfText = trimmed.slice(1);
+  const modifiedText = firstChar.toLowerCase() + restOfText;
+
+  return `${transition}, ${modifiedText}`;
+}

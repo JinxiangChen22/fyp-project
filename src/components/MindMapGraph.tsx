@@ -18,7 +18,27 @@ import 'reactflow/dist/style.css';
 import { AnalysisState, ClassificationType } from '@/lib/argumentAnalyzer';
 import { DependencyGraph, DependencyNode } from '@/lib/types';
 import { getCoherenceColor } from '@/lib/argumentTypes';
+import { analyzeStrength } from '@/lib/argumentStrength';
 import ArgumentNode from './mindmap/ArgumentNode';
+
+// Cache for strength scores to avoid recalculating
+const strengthCache = new Map<string, number>();
+
+function getStrengthScore(text: string, classification: ClassificationType, cacheKey: string): number {
+  if (strengthCache.has(cacheKey)) {
+    return strengthCache.get(cacheKey)!;
+  }
+  const analysis = analyzeStrength(text, classification);
+  strengthCache.set(cacheKey, analysis.score);
+  return analysis.score;
+}
+
+// Node click data for strength panel
+export interface NodeClickData {
+  nodeId: string;
+  nodeText: string;
+  nodeType: ClassificationType;
+}
 
 // Edge click data for suggestion panel
 export interface EdgeClickData {
@@ -39,6 +59,7 @@ interface MindMapGraphProps {
   onNodeSelect: (nodeId: string | null) => void;
   onNodeHover?: (nodeId: string | null) => void;
   onEdgeClick?: (data: EdgeClickData) => void;
+  onNodeContentClick?: (data: NodeClickData) => void;
   className?: string;
 }
 
@@ -196,6 +217,7 @@ export default function MindMapGraph({
   onNodeSelect,
   onNodeHover,
   onEdgeClick,
+  onNodeContentClick,
   className = ""
 }: MindMapGraphProps) {
   const [nodes, setNodes, onNodesChange] = useNodesState([]);
@@ -243,6 +265,7 @@ export default function MindMapGraph({
 
       const classification = getNodeClassification(node);
       const nodeText = node.text || node.prompt || 'Untitled Node';
+      const strengthScore = getStrengthScore(nodeText, classification, `legacy-${nodeId}-${nodeText.slice(0, 50)}`);
 
       flowNodes.push({
         id: nodeId,
@@ -254,7 +277,15 @@ export default function MindMapGraph({
           classification,
           summary: nodeText,
           confidence: 1.0,
+          strengthScore,
           onHover: (id: string | null) => onNodeHover?.(id ? nodeId : null),
+          onNodeClick: (id: string) => {
+            onNodeContentClick?.({
+              nodeId: id,
+              nodeText,
+              nodeType: classification
+            });
+          },
         },
       });
       children.forEach(childId => {
@@ -295,7 +326,7 @@ export default function MindMapGraph({
       currentY += Y_SPACING;
     });
     return { nodes: flowNodes, edges: flowEdges, edgeMetadata };
-  }, [activeNodeId, onNodeHover]);
+  }, [activeNodeId, onNodeHover, onNodeContentClick]);
 
   useEffect(() => {
     if (analysisState) {
@@ -306,6 +337,7 @@ export default function MindMapGraph({
 
         Object.values(analysisState.nodes).forEach(node => {
           const nodeText = node.content || node.summary || 'Untitled Node';
+          const strengthScore = getStrengthScore(nodeText, node.classification, `analysis-${node.id}-${nodeText.slice(0, 50)}`);
 
           flowNodes.push({
             id: node.id,
@@ -317,7 +349,15 @@ export default function MindMapGraph({
               classification: node.classification,
               summary: nodeText,
               confidence: 1.0,
+              strengthScore,
               onHover: (id: string | null) => onNodeHover?.(id ? node.id : null),
+              onNodeClick: (id: string) => {
+                onNodeContentClick?.({
+                  nodeId: id,
+                  nodeText,
+                  nodeType: node.classification
+                });
+              },
             },
           });
           node.childIds.forEach(childId => {
@@ -370,7 +410,7 @@ export default function MindMapGraph({
         setNodes([]);
         setEdges([]);
     }
-  }, [analysisState, graph, activeNodeId, calculateLayout, onNodeHover, setNodes, setEdges]);
+  }, [analysisState, graph, activeNodeId, calculateLayout, onNodeHover, onNodeContentClick, setNodes, setEdges]);
 
   const onNodeClick = useCallback((event: React.MouseEvent, node: Node) => {
     onNodeSelect(node.id);

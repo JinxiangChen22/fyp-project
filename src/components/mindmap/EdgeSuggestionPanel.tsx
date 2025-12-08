@@ -6,29 +6,57 @@ import {
   CoherenceSuggestion,
   getSuggestionPriorityColor,
   getSuggestionIcon,
-  getCoherenceLevelLabel
+  getCoherenceLevelLabel,
+  getRecommendedTransition
 } from '@/lib/coherenceSuggestions';
 import { getCoherenceColor } from '@/lib/argumentTypes';
+import { ClassificationType } from '@/lib/argumentAnalyzer';
 
 interface EdgeSuggestionPanelProps {
   analysis: CoherenceAnalysis | null;
   sourceText: string;
   targetText: string;
+  sourceType?: ClassificationType;
+  targetType?: ClassificationType;
+  sourceNodeId?: string;
   onClose: () => void;
   onApplySuggestion?: (suggestion: CoherenceSuggestion) => void;
+  onInsertTransition?: (nodeId: string, newText: string) => void;
 }
 
 export default function EdgeSuggestionPanel({
   analysis,
   sourceText,
   targetText,
+  sourceType = 'discussion',
+  targetType = 'discussion',
+  sourceNodeId,
   onClose,
-  onApplySuggestion
+  onApplySuggestion,
+  onInsertTransition
 }: EdgeSuggestionPanelProps) {
   if (!analysis) return null;
 
   const coherenceColor = getCoherenceColor(analysis.score);
   const levelLabel = getCoherenceLevelLabel(analysis.level);
+
+  // Get recommended transition for Quick Fix - always show if coherence is low/medium
+  const recommendedTransition = getRecommendedTransition(sourceType, targetType);
+  const showQuickFix = analysis.level !== 'high' && onInsertTransition && sourceNodeId;
+
+  const handleQuickFix = () => {
+    if (!onInsertTransition || !sourceNodeId) return;
+
+    const trimmed = sourceText.trim();
+    if (!trimmed) return;
+
+    // Apply transition: lowercase first char of original text
+    const firstChar = trimmed[0];
+    const restOfText = trimmed.slice(1);
+    const newText = `${recommendedTransition.word}, ${firstChar.toLowerCase()}${restOfText}`;
+
+    onInsertTransition(sourceNodeId, newText);
+  };
 
   return (
     <div className="fixed right-4 top-20 w-96 bg-white rounded-lg shadow-xl border border-gray-200 z-50 max-h-[80vh] overflow-hidden flex flex-col">
@@ -71,6 +99,17 @@ export default function EdgeSuggestionPanel({
             }}
           />
         </div>
+
+        {/* Quick Fix Button */}
+        {showQuickFix && (
+          <button
+            onClick={handleQuickFix}
+            className="mt-3 w-full flex items-center justify-center gap-2 px-4 py-2 bg-blue-500 hover:bg-blue-600 text-white text-sm font-medium rounded-lg transition-colors"
+          >
+            <span>🔗</span>
+            <span>Insert &ldquo;{recommendedTransition.word}&rdquo;</span>
+          </button>
+        )}
       </div>
 
       {/* Diagnosis Summary */}

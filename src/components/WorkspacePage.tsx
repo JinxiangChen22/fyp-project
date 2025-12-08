@@ -4,8 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AssistantTools from "@/components/AssistantTools";
 import AuthPanel from "@/components/AuthPanel";
 import DraftEditor from "@/components/DraftEditor";
-import MindMapGraph, { EdgeClickData } from "@/components/MindMapGraph";
+import MindMapGraph, { EdgeClickData, NodeClickData } from "@/components/MindMapGraph";
 import EdgeSuggestionPanel from "@/components/mindmap/EdgeSuggestionPanel";
+import NodeStrengthPanel from "@/components/mindmap/NodeStrengthPanel";
 import SuggestionList from "@/components/SuggestionList";
 import FeedbackVis from "@/components/FeedbackVis/FeedbackVis"; // Import FeedbackVis
 import { useWriting } from "@/context/WritingContext";
@@ -13,6 +14,7 @@ import { useFeedbackStore, useEssayStore, useSharedConfigStore } from "@/lib/vis
 import { FeedbackItem, Sentence } from "@/lib/vis-types"; // Import Types
 import { ArgumentClassification, TextSegment } from "@/lib/argumentTypes";
 import { analyzeCoherence, CoherenceAnalysis } from "@/lib/coherenceSuggestions";
+import { analyzeStrength, StrengthAnalysis } from "@/lib/argumentStrength";
 import {
   analyzePlan,
   analyzeSegments,
@@ -438,6 +440,10 @@ export default function WorkspacePage() {
   const [selectedEdgeData, setSelectedEdgeData] = useState<EdgeClickData | null>(null);
   const [edgeCoherenceAnalysis, setEdgeCoherenceAnalysis] = useState<CoherenceAnalysis | null>(null);
 
+  // Node strength panel state
+  const [selectedNodeData, setSelectedNodeData] = useState<NodeClickData | null>(null);
+  const [nodeStrengthAnalysis, setNodeStrengthAnalysis] = useState<StrengthAnalysis | null>(null);
+
   const updatedAt = currentDraft?.updatedAt;
   const autosaveRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -633,6 +639,69 @@ export default function WorkspacePage() {
     setSelectedEdgeData(null);
     setEdgeCoherenceAnalysis(null);
   }, []);
+
+  // Handle node content click to show strength panel
+  const handleNodeContentClick = useCallback((data: NodeClickData) => {
+    setSelectedNodeData(data);
+    // Analyze strength
+    const analysis = analyzeStrength(data.nodeText, data.nodeType);
+    setNodeStrengthAnalysis(analysis);
+    // Close edge panel if open
+    setSelectedEdgeData(null);
+    setEdgeCoherenceAnalysis(null);
+  }, []);
+
+  const handleCloseNodeStrengthPanel = useCallback(() => {
+    setSelectedNodeData(null);
+    setNodeStrengthAnalysis(null);
+  }, []);
+
+  // Handle updating node text from strength panel
+  const handleUpdateNodeText = useCallback((nodeId: string, newText: string) => {
+    if (!depGraph[nodeId]) return;
+
+    // Update the graph with new text
+    const updatedNode = {
+      ...depGraph[nodeId],
+      text: newText,
+      prompt: newText
+    };
+    const nextGraph = { ...depGraph, [nodeId]: updatedNode };
+
+    applyGraphUpdate(nextGraph);
+
+    // Update the selectedNodeData with new text and re-analyze strength
+    setSelectedNodeData(prev => {
+      if (!prev) return null;
+      const updated = { ...prev, nodeText: newText };
+      // Re-analyze strength with new text
+      const analysis = analyzeStrength(newText, prev.nodeType);
+      setNodeStrengthAnalysis(analysis);
+      return updated;
+    });
+
+    setFeedback("Node text updated successfully!");
+  }, [depGraph, applyGraphUpdate]);
+
+  // Handle inserting transition word into node text
+  const handleInsertTransition = useCallback((nodeId: string, newText: string) => {
+    if (!depGraph[nodeId]) return;
+
+    // Update the graph with new text
+    const updatedNode = {
+      ...depGraph[nodeId],
+      text: newText,
+      prompt: newText
+    };
+    const nextGraph = { ...depGraph, [nodeId]: updatedNode };
+
+    applyGraphUpdate(nextGraph);
+
+    // Close the panel and show feedback
+    setSelectedEdgeData(null);
+    setEdgeCoherenceAnalysis(null);
+    setFeedback("Transition word inserted. Coherence improved!");
+  }, [depGraph, applyGraphUpdate]);
 
   const runWithFeedback = async <T,>(
     actionKey: string,
@@ -1303,6 +1372,7 @@ export default function WorkspacePage() {
                   activeNodeId={activeNodeId}
                   onNodeSelect={handleNodeSelectFromGraph}
                   onEdgeClick={handleEdgeClick}
+                  onNodeContentClick={handleNodeContentClick}
                 />
               ) : (
                 <FeedbackVis onBubbleSelect={handleFeedbackBubbleSelect} />
@@ -1317,7 +1387,23 @@ export default function WorkspacePage() {
             analysis={edgeCoherenceAnalysis}
             sourceText={selectedEdgeData.sourceText}
             targetText={selectedEdgeData.targetText}
+            sourceType={selectedEdgeData.sourceType}
+            targetType={selectedEdgeData.targetType}
+            sourceNodeId={selectedEdgeData.sourceId}
             onClose={handleCloseEdgeSuggestionPanel}
+            onInsertTransition={handleInsertTransition}
+          />
+        )}
+
+        {/* Node Strength Panel - appears when node is clicked */}
+        {selectedNodeData && (
+          <NodeStrengthPanel
+            analysis={nodeStrengthAnalysis}
+            nodeId={selectedNodeData.nodeId}
+            nodeText={selectedNodeData.nodeText}
+            nodeType={selectedNodeData.nodeType}
+            onClose={handleCloseNodeStrengthPanel}
+            onUpdateText={handleUpdateNodeText}
           />
         )}
 
