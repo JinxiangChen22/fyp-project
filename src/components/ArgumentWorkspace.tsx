@@ -3,13 +3,17 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import ArgumentEditor from './ArgumentEditor';
 import MindMapGraph from './MindMapGraph';
+import FeedbackVis from './FeedbackVis/FeedbackVis';
 import {
   AnalysisState,
   AnalyzedSegment,
   analyzeArgumentText,
   getSegmentAtOffset,
-  findNodeBySegmentId
+  findNodeBySegmentId,
+  ClassificationType
 } from '@/lib/argumentAnalyzer';
+import { useFeedbackStore, useEssayStore, useSharedConfigStore } from '@/lib/vis-store';
+import { FeedbackItem, Sentence } from '@/lib/vis-types';
 
 interface ArgumentWorkspaceProps {
   initialText?: string;
@@ -37,12 +41,49 @@ export default function ArgumentWorkspace({
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   
+  // View state
+  const [viewMode, setViewMode] = useState<'mindmap' | 'feedback'>('mindmap');
+
   // Selection/hover sync state
   const [selectedSegmentId, setSelectedSegmentId] = useState<string | null>(null);
   const [hoveredSegmentId, setHoveredSegmentId] = useState<string | null>(null);
   
   // Debounce timer for auto-analysis
   const analysisTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+  // Sync AnalysisState to FeedbackStore for Visualization
+  useEffect(() => {
+    if (analysisState) {
+      // Update Essay Store (Sentences)
+      const sentences: Sentence[] = analysisState.segments.map((seg, index) => ({
+          id: index,
+          content: seg.text,
+          paragraph: 0 // Simplification
+      }));
+      useEssayStore.getState().setEssay(sentences);
+
+      // Update Feedback Store
+      const feedbacks: FeedbackItem[] = analysisState.segments.map((seg, index) => ({
+          id: index, // Use index as ID to match sentences
+          source: 0,
+          provider: "AI Analyzer",
+          content: seg.summary || seg.text,
+          type: seg.classification,
+          actionability: seg.confidence,
+          specificity: 0.8,
+          justification: 1,
+          sentiment: 0,
+          detection: [index],
+          sentence_count: 1,
+          word_count: seg.text.split(/\s+/).length,
+          none: 1
+      }));
+      useFeedbackStore.getState().setFeedback(feedbacks);
+      
+      // Set default clustering to 'type' for better initial view
+      useSharedConfigStore.getState().setClusterDimension('type');
+    }
+  }, [analysisState]);
 
   // Handle text change with debounced auto-analysis
   const handleTextChange = useCallback((newText: string) => {
@@ -200,20 +241,38 @@ export default function ArgumentWorkspace({
           </div>
         </div>
 
-        {/* Right Panel: Mind Map */}
+        {/* Right Panel: Visualization (Mind Map / Feedback) */}
         <div className="flex-1 flex flex-col min-w-[400px] bg-gray-50/50">
           <div className="px-3 py-2 border-b bg-gray-50 text-sm font-medium text-gray-600 flex justify-between items-center">
-            <span>论证思维导图</span>
+            <div className="flex gap-4">
+              <button 
+                onClick={() => setViewMode('mindmap')}
+                className={`pb-1 px-1 ${viewMode === 'mindmap' ? 'border-b-2 border-blue-600 text-blue-600' : 'text-gray-600'}`}
+              >
+                论证思维导图
+              </button>
+              <button 
+                onClick={() => setViewMode('feedback')}
+                className={`pb-1 px-1 ${viewMode === 'feedback' ? 'border-b-2 border-blue-600 text-blue-600' : 'text-gray-600'}`}
+              >
+                反馈概览
+              </button>
+            </div>
             <span className="text-xs text-gray-400">
-              {analysisState ? '可拖拽节点调整布局' : '等待分析数据...'}
+              {analysisState ? (viewMode === 'mindmap' ? '可拖拽节点调整布局' : '交互式气泡图') : '等待分析数据...'}
             </span>
           </div>
           <div className="flex-1 overflow-hidden relative">
-            <MindMapGraph
-              analysisState={analysisState}
-              onNodeSelect={setSelectedSegmentId}
-              onNodeHover={setHoveredSegmentId}
-            />
+            {viewMode === 'mindmap' ? (
+              <MindMapGraph
+                analysisState={analysisState}
+                activeNodeId={selectedSegmentId}
+                onNodeSelect={setSelectedSegmentId}
+                onNodeHover={setHoveredSegmentId}
+              />
+            ) : (
+              <FeedbackVis />
+            )}
           </div>
         </div>
       </div>

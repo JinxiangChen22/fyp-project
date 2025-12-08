@@ -6,7 +6,10 @@ import AuthPanel from "@/components/AuthPanel";
 import DraftEditor from "@/components/DraftEditor";
 import MindMapGraph from "@/components/MindMapGraph";
 import SuggestionList from "@/components/SuggestionList";
+import FeedbackVis from "@/components/FeedbackVis/FeedbackVis"; // Import FeedbackVis
 import { useWriting } from "@/context/WritingContext";
+import { useFeedbackStore, useEssayStore, useSharedConfigStore } from "@/lib/vis-store"; // Import Stores
+import { FeedbackItem, Sentence } from "@/lib/vis-types"; // Import Types
 import { ArgumentClassification, TextSegment } from "@/lib/argumentTypes";
 import {
   analyzePlan,
@@ -426,6 +429,9 @@ export default function WorkspacePage() {
   const [pendingTextSync, setPendingTextSync] = useState(false);
   const [lockMapping, setLockMapping] = useState(true);
 
+  // View state for tab switcher
+  const [viewMode, setViewMode] = useState<'mindmap' | 'feedback'>('mindmap');
+
   const updatedAt = currentDraft?.updatedAt;
   const autosaveRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -456,6 +462,45 @@ export default function WorkspacePage() {
       setDepGraph(planStateToDepGraph(planState));
     }
   }, [planState]);
+
+  // Sync Segments to Feedback Store
+  useEffect(() => {
+    if (segments.length > 0) {
+      // 1. Update Essay Store (Sentences)
+      const sentences: Sentence[] = segments.map((seg, index) => ({
+          id: index,
+          content: seg.text || '',
+          paragraph: 0 
+      }));
+      useEssayStore.getState().setEssay(sentences);
+
+      // 2. Update Feedback Store
+      const feedbacks: FeedbackItem[] = segments.map((seg, index) => ({
+          id: index,
+          source: 0,
+          provider: "AI Analyzer",
+          content: seg.text || '',
+          type: segmentLabelToClassification(seg.label),
+          actionability: 0.8,
+          specificity: 0.8,
+          justification: 1,
+          sentiment: 0,
+          detection: [index],
+          sentence_count: 1,
+          word_count: (seg.text || '').split(/\s+/).length,
+          none: 1,
+          length: (seg.text || '').split(/\s+/).length // Add length property for visualization sizing
+      }));
+      useFeedbackStore.getState().setFeedback(feedbacks);
+      
+      // Set default visualization settings
+      const store = useSharedConfigStore.getState();
+      store.setClusterDimension('type');
+      store.setColorDimension('type');
+      store.setNumericalDimension('length');
+    }
+  }, [segments]);
+
 
   useEffect(() => {
     if (!feedback) return;
@@ -550,6 +595,17 @@ export default function WorkspacePage() {
       setActiveSegmentId(entry ? entry[0] : null);
     },
     [segmentNodeMap]
+  );
+
+  const handleFeedbackBubbleSelect = useCallback(
+    (index: number) => {
+      // Find the segment that corresponds to this index
+      if (segments[index]) {
+        const segId = segments[index].id;
+        handleSegmentFocusChange(segId);
+      }
+    },
+    [segments, handleSegmentFocusChange]
   );
 
   const runWithFeedback = async <T,>(
@@ -1187,14 +1243,27 @@ export default function WorkspacePage() {
             </div>
           </div>
 
-          {/* Right Column: Mind Map */}
+          {/* Right Column: Visualization (Mind Map / Feedback) */}
           <div className="sticky top-6 flex flex-col h-[calc(100vh-3rem)] rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
             <div className="px-4 py-3 border-b bg-gray-50 flex justify-between items-center">
-              <h3 className="font-semibold text-gray-700">Argument Mind Map</h3>
+              <div className="flex gap-4">
+                <button 
+                  onClick={() => setViewMode('mindmap')}
+                  className={`pb-1 px-1 ${viewMode === 'mindmap' ? 'border-b-2 border-blue-600 text-blue-600' : 'text-gray-600'}`}
+                >
+                  Argument Mind Map
+                </button>
+                <button 
+                  onClick={() => setViewMode('feedback')}
+                  className={`pb-1 px-1 ${viewMode === 'feedback' ? 'border-b-2 border-blue-600 text-blue-600' : 'text-gray-600'}`}
+                >
+                  Feedback Overview
+                </button>
+              </div>
               <div className="flex gap-2">
                 <button
                   onClick={handleSuggestGraph}
-                  disabled={graphSyncing}
+                  disabled={graphSyncing || viewMode !== 'mindmap'}
                   className="px-3 py-1.5 bg-white border rounded text-xs font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50"
                 >
                   {graphSyncing ? 'Syncing...' : 'Sync Map'}
@@ -1202,114 +1271,22 @@ export default function WorkspacePage() {
               </div>
             </div>
             <div className="flex-1 relative bg-gray-50">
-              <MindMapGraph
-                graph={depGraph}
-                activeNodeId={activeNodeId}
-                onNodeSelect={handleNodeSelectFromGraph}
-              />
+              {viewMode === 'mindmap' ? (
+                <MindMapGraph
+                  graph={depGraph}
+                  activeNodeId={activeNodeId}
+                  onNodeSelect={handleNodeSelectFromGraph}
+                />
+              ) : (
+                <FeedbackVis onBubbleSelect={handleFeedbackBubbleSelect} />
+              )}
             </div>
           </div>
         </div>
 
         {/* Hidden original containers to maintain structure if needed, but replaced above */}
         <div className="hidden">
-          <AssistantTools
-              draftContent={draftContent}
-              busyAction={busyAction}
-              onTopicSentence={(argument) =>
-                runWithFeedback(
-                  "topic",
-                  () => fetchTopicSentence(argument),
-                  (text) => addSuggestion("topicSentence", text, argument),
-                  "Topic sentence ready."
-                )
-              }
-              onSupportingArgument={({ evidence, context }) =>
-                runWithFeedback(
-                  "support",
-                  () => fetchSupportingArgument(evidence, context),
-                  (text) =>
-                    addSuggestion(
-                      "supportingArgument",
-                      text,
-                      `${evidence} - ${context}`
-                    ),
-                  "Supporting argument generated."
-                )
-              }
-              onCounterArgument={({ counter, context }) =>
-                runWithFeedback(
-                  "counter",
-                  () => fetchCounterArgument(counter, context),
-                  (text) =>
-                    addSuggestion("counterArgument", text, `${counter} vs ${context}`),
-                  "Counterargument generated."
-                )
-              }
-              onElaboration={({ point, context }) =>
-                runWithFeedback(
-                  "elaboration",
-                  () => fetchElaboration(point, context),
-                  (text) => addSuggestion("elaboration", text, `${point} - ${context}`),
-                  "Elaboration drafted."
-                )
-              }
-              onKeywords={(argument) =>
-                runWithFeedback(
-                  "keywords",
-                  () => fetchKeywords(argument),
-                  (keywords) => {
-                    keywords.forEach((keyword) =>
-                      addSuggestion("keyword", keyword, argument)
-                    );
-                  },
-                  "Keyword ideas ready."
-                )
-              }
-              onWeaknesses={() =>
-                runWithFeedback(
-                  "weaknesses",
-                  () => fetchWeaknesses(draftContent),
-                  (weaknesses) => {
-                    weaknesses.forEach((item) =>
-                      addSuggestion("weakness", item, "Draft analysis")
-                    );
-                  },
-                  "Weakness review complete."
-                )
-              }
-              onCompletion={(prompt) =>
-                runWithFeedback(
-                  "completion",
-                  () => fetchCompletion(prompt),
-                  (text) => addSuggestion("completion", text, prompt),
-                  "Completion generated."
-                )
-              }
-              onRewrite={({ mode, text, instruction, weaknesses }) =>
-                runWithFeedback(
-                  "rewrite",
-                  () =>
-                    rewriteSentence({
-                      mode,
-                      curSent: text,
-                      basePrompt: instruction,
-                      furInstruction: instruction,
-                      weaknesses
-                    }),
-                  (candidates) => {
-                    candidates.forEach((candidate) =>
-                      addSuggestion(
-                        "rewrite",
-                        candidate,
-                        `${mode}${instruction ? ` -> ${instruction}` : ""}`
-                      )
-                    );
-                  },
-                  "Rewrite candidates ready."
-                )
-              }
-            />
+           {/* Assistant Tools is already rendered in the left column now */}
         </div>
       </div>
     </main>
