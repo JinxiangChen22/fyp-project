@@ -25,6 +25,7 @@ export type FeedbackItem = {
   specificity: number;
   justification: number;
   sentiment: number;
+  coherence?: number;
   id: number;
   detection: number[];
   sentence_count: number;
@@ -46,7 +47,7 @@ export type RevisionItem = {
   conversation: OpenAIType.ChatCompletionMessageParam[];
   clusterDimension: "type" | "provider";
   numericalDimension: "none" | "actionability" | "specificity" | "length";
-  colorDimension: "none" | "type" | "provider" | "justification" | "sentiment";
+  colorDimension: "none" | "type" | "provider" | "justification" | "sentiment" | "coherence";
   revision: {
     original: string;
     revised: string;

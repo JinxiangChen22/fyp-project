@@ -391,7 +391,7 @@ export const HighlightEditor: React.FC<HighlightEditorProps> = ({
                 {text}
                 {analysisStatus === 'idle' && (
                   <p className="mt-4 text-sm text-gray-400 italic">
-                    Click "Analyze" to classify the text segments.
+                    Click &quot;Analyze&quot; to classify the text segments.
                   </p>
                 )}
               </div>

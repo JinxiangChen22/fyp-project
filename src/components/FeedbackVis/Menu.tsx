@@ -174,6 +174,14 @@ const Menu = (props: MenuProps) => {
                   Sentiment
                 </a>
               </li>
+              <li title="Coherence is the logical connection strength between argument segments.">
+                <a
+                  onClick={() => setColorDimension("coherence")}
+                  className={colorDimension === "coherence" ? "active" : ""}
+                >
+                  Coherence
+                </a>
+              </li>
             </ul>
           </div>
           <div className="dropdown">

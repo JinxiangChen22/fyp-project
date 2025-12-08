@@ -12,7 +12,7 @@ interface LegendProps {
 
 const Legend = (props: LegendProps) => {
   const { colorDimension } = useSharedConfigStore();
-  const isSequential = colorDimension === "sentiment";
+  const isSequential = colorDimension === "sentiment" || colorDimension === "coherence";
 
   const [isCollapsed, setIsCollapsed] = useState(true);
 

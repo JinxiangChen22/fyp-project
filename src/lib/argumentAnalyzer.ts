@@ -133,6 +133,7 @@ export interface NodeConnection {
   sourceId: string;
   targetId: string;
   relationType: RelationType;
+  coherenceStrength: number;  // 0-1, strength of coherence between nodes
 }
 
 // Complete analysis result
@@ -444,6 +445,109 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 // ============================================================================
+// Coherence Calculation
+// ============================================================================
+
+/**
+ * Calculate coherence score between two text segments
+ * Uses multiple heuristics:
+ * 1. Lexical overlap (shared words)
+ * 2. Transition word detection
+ * 3. Relation type bonus
+ * 
+ * Returns a score from 0 to 1
+ */
+export function calculateCoherence(
+  sourceText: string,
+  targetText: string,
+  relationType: RelationType
+): number {
+  // Normalize texts
+  const normalizeText = (text: string) => 
+    text.toLowerCase().replace(/[^\w\s]/g, '');
+  
+  const sourceNorm = normalizeText(sourceText);
+  const targetNorm = normalizeText(targetText);
+  
+  // Get words (excluding common stop words)
+  const stopWords = new Set([
+    'the', 'a', 'an', 'is', 'are', 'was', 'were', 'be', 'been', 'being',
+    'have', 'has', 'had', 'do', 'does', 'did', 'will', 'would', 'could',
+    'should', 'may', 'might', 'must', 'shall', 'can', 'need', 'dare',
+    'ought', 'used', 'to', 'of', 'in', 'for', 'on', 'with', 'at', 'by',
+    'from', 'as', 'into', 'through', 'during', 'before', 'after', 'above',
+    'below', 'between', 'under', 'again', 'further', 'then', 'once', 'here',
+    'there', 'when', 'where', 'why', 'how', 'all', 'each', 'few', 'more',
+    'most', 'other', 'some', 'such', 'no', 'nor', 'not', 'only', 'own',
+    'same', 'so', 'than', 'too', 'very', 's', 't', 'just', 'don', 'now',
+    'and', 'but', 'or', 'if', 'because', 'while', 'although', 'this', 'that',
+    'these', 'those', 'it', 'its'
+  ]);
+  
+  const getWords = (text: string) => 
+    text.split(/\s+/).filter(w => w.length > 2 && !stopWords.has(w));
+  
+  const sourceWords = new Set(getWords(sourceNorm));
+  const targetWords = new Set(getWords(targetNorm));
+  
+  // 1. Calculate lexical overlap (Jaccard similarity)
+  const intersection = new Set([...sourceWords].filter(w => targetWords.has(w)));
+  const union = new Set([...sourceWords, ...targetWords]);
+  const lexicalOverlap = union.size > 0 ? intersection.size / union.size : 0;
+  
+  // 2. Detect transition words/phrases that indicate coherence
+  const coherenceMarkers = [
+    'therefore', 'thus', 'hence', 'consequently', 'as a result',
+    'furthermore', 'moreover', 'additionally', 'in addition',
+    'for example', 'for instance', 'specifically', 'in particular',
+    'similarly', 'likewise', 'in the same way',
+    'however', 'nevertheless', 'nonetheless', 'on the other hand',
+    'in contrast', 'conversely', 'alternatively',
+    'because', 'since', 'due to', 'owing to', 'as',
+    'first', 'second', 'third', 'finally', 'lastly',
+    'in conclusion', 'to summarize', 'in summary',
+    'according to', 'based on', 'research shows', 'studies indicate'
+  ];
+  
+  const hasCoherenceMarker = coherenceMarkers.some(marker => 
+    sourceNorm.includes(marker)
+  );
+  const markerBonus = hasCoherenceMarker ? 0.15 : 0;
+  
+  // 3. Relation type bonus - some relations indicate stronger coherence
+  const relationBonus: Record<RelationType, number> = {
+    'supports': 0.2,
+    'evidences': 0.25,
+    'elaborates': 0.15,
+    'synthesizes': 0.2,
+    'counters': 0.1,  // Counter arguments can still be coherent
+    'refutes': 0.05
+  };
+  const relBonus = relationBonus[relationType] || 0;
+  
+  // 4. Length similarity bonus (very long or very short mismatches may indicate poor coherence)
+  const lengthRatio = Math.min(sourceText.length, targetText.length) / 
+                      Math.max(sourceText.length, targetText.length);
+  const lengthBonus = lengthRatio > 0.3 ? 0.05 : 0;
+  
+  // Combine scores with weights
+  const baseScore = lexicalOverlap * 0.4;  // 40% from lexical overlap
+  const totalScore = baseScore + markerBonus + relBonus + lengthBonus;
+  
+  // Normalize to 0-1 range
+  return clamp(totalScore, 0, 1);
+}
+
+/**
+ * Get coherence level label based on score
+ */
+export function getCoherenceLevel(score: number): 'low' | 'medium' | 'high' {
+  if (score < 0.3) return 'low';
+  if (score < 0.6) return 'medium';
+  return 'high';
+}
+
+// ============================================================================
 // Full Analysis Pipeline
 // ============================================================================
 
@@ -679,11 +783,17 @@ function buildMindMapFromSegments(segments: AnalyzedSegment[]): BuildResult {
       nodes[parentId].childIds.push(nodeId);
     }
     
+    // Calculate coherence between source and target nodes
+    const sourceContent = seg.text;
+    const targetContent = parentNode.content;
+    const coherence = calculateCoherence(sourceContent, targetContent, relType);
+    
     connections.push({
       id: generateConnectionId(),
       sourceId: nodeId,
       targetId: parentId,
-      relationType: relType
+      relationType: relType,
+      coherenceStrength: coherence
     });
 
     segmentToNode[seg.id] = nodeId;

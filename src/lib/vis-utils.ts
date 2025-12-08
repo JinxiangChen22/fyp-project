@@ -54,8 +54,7 @@ export const normalizeAndTransform = (
   });
 };
 
-// @ts-expect-error
-const categoryColor = d3.schemeObservable10;
+const categoryColor = d3.schemeObservable10 as readonly string[];
 
 export const categoryColorMap: {
   [key: string]: string;
@@ -104,10 +103,14 @@ export const sequentialColorScales: {
   [key: string]: d3.ScaleSequential<string>;
 } = {
   sentiment: d3.scaleSequential(d3.interpolateRdYlGn).domain([-0.6, 0.6]),
+  coherence: d3.scaleSequential(d3.interpolateRdYlGn).domain([0, 1]),
 };
 
 export const getSequentialColor = (colorDimension: string) => {
   if (colorDimension === "sentiment") {
+    const colorScale = sequentialColorScales[colorDimension];
+    return (value: number) => colorScale(value);
+  } else if (colorDimension === "coherence") {
     const colorScale = sequentialColorScales[colorDimension];
     return (value: number) => colorScale(value);
   } else {
@@ -118,7 +121,7 @@ export const getSequentialColor = (colorDimension: string) => {
 };
 
 export const getColor = (colorDimension: string) => {
-  if (colorDimension === "sentiment") {
+  if (colorDimension === "sentiment" || colorDimension === "coherence") {
     return getSequentialColor(colorDimension);
   } else {
     return getClusterColor(colorDimension);

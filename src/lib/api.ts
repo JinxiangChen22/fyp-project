@@ -491,8 +491,8 @@ export async function applyGoalExpansion(payload: {
 export async function generateSparks(payload: {
   text: string;
   mode: "counter" | "weakness" | "evidence";
-}): Promise<SparkSuggestion[]> {
-  const result = await postJson<{ status: string; sparks: SparkSuggestion[] }>(
+}): Promise<Suggestion[]> {
+  const result = await postJson<{ status: string; sparks: Suggestion[] }>(
     "/argumentativeSparks",
     payload
   );

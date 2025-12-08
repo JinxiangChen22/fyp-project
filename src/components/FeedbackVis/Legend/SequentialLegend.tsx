@@ -12,7 +12,7 @@ const SequentialLegend = ({
   height = 15,
 }: SequentialLegendProps) => {
   const colorScale = getSequentialColor(colorDimension);
-  
+
   // Handle case where scale might not exist or be sequential in the same way
   const scale = sequentialColorScales[colorDimension];
   const domain = scale ? scale.domain() : [0, 1];
@@ -23,6 +23,11 @@ const SequentialLegend = ({
   });
 
   const gradientId = `gradient-${colorDimension}`;
+
+  // Labels based on color dimension type
+  const labels = colorDimension === "coherence"
+    ? { left: "Low", right: "High" }
+    : { left: "Negative", right: "Positive" };
 
   return (
     <div>
@@ -44,8 +49,8 @@ const SequentialLegend = ({
       </svg>
 
       <div className="flex justify-between mt-1 text-2xs font-medium">
-        <span>Negative</span>
-        <span>Positive</span>
+        <span>{labels.left}</span>
+        <span>{labels.right}</span>
       </div>
     </div>
   );

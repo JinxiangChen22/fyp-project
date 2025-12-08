@@ -166,6 +166,7 @@ export interface NodeRelation {
   targetId: string;
   type: NodeRelationType;
   label?: string;
+  coherenceStrength?: number;  // 0-1, strength of coherence between nodes
 }
 
 // Edge between mind map nodes
@@ -175,6 +176,26 @@ export interface MindMapEdge {
   target: string;
   relationship: NodeRelationType;
   label?: string;
+  coherenceStrength?: number;  // 0-1, strength of coherence between nodes
+}
+
+// Coherence strength color mapping
+export const COHERENCE_COLORS = {
+  strong: '#22C55E',    // Green - strong coherence (0.7-1.0)
+  moderate: '#EAB308',  // Yellow - moderate coherence (0.4-0.7)
+  weak: '#EF4444',      // Red - weak coherence (0-0.4)
+};
+
+export function getCoherenceColor(strength: number): string {
+  if (strength >= 0.7) return COHERENCE_COLORS.strong;
+  if (strength >= 0.4) return COHERENCE_COLORS.moderate;
+  return COHERENCE_COLORS.weak;
+}
+
+export function getCoherenceLabel(strength: number): string {
+  if (strength >= 0.7) return 'Strong';
+  if (strength >= 0.4) return 'Moderate';
+  return 'Weak';
 }
 
 // ============================================================================

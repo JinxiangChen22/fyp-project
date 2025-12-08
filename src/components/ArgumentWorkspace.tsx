@@ -63,21 +63,32 @@ export default function ArgumentWorkspace({
       useEssayStore.getState().setEssay(sentences);
 
       // Update Feedback Store
-      const feedbacks: FeedbackItem[] = analysisState.segments.map((seg, index) => ({
-          id: index, // Use index as ID to match sentences
-          source: 0,
-          provider: "AI Analyzer",
-          content: seg.summary || seg.text,
-          type: seg.classification,
-          actionability: seg.confidence,
-          specificity: 0.8,
-          justification: 1,
-          sentiment: 0,
-          detection: [index],
-          sentence_count: 1,
-          word_count: seg.text.split(/\s+/).length,
-          none: 1
-      }));
+      // Calculate coherence for each segment based on its connection
+      const feedbacks: FeedbackItem[] = analysisState.segments.map((seg, index) => {
+          // Find connection for this segment's node to get coherence
+          const nodeId = analysisState.segmentToNode[seg.id];
+          const connection = nodeId 
+            ? analysisState.connections.find(c => c.sourceId === nodeId)
+            : null;
+          const coherenceValue = connection?.coherenceStrength ?? seg.confidence;
+          
+          return {
+              id: index,
+              source: 0,
+              provider: "AI Analyzer",
+              content: seg.summary || seg.text,
+              type: seg.classification,
+              actionability: seg.confidence,
+              specificity: 0.8,
+              justification: 1,
+              sentiment: 0,
+              coherence: coherenceValue,
+              detection: [index],
+              sentence_count: 1,
+              word_count: seg.text.split(/\s+/).length,
+              none: 1
+          };
+      });
       useFeedbackStore.getState().setFeedback(feedbacks);
       
       // Set default clustering to 'type' for better initial view
@@ -357,7 +368,7 @@ function SelectedItemDetails({
           
           {segment && (
             <div className="text-xs text-gray-400 bg-white px-2 py-1 rounded border inline-block max-w-lg truncate">
-              "{segment.text}"
+              &quot;{segment.text}&quot;
             </div>
           )}
           

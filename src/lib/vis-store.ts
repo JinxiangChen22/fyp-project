@@ -92,7 +92,7 @@ export type SharedConfigState = {
   isLoading: boolean;
   clusterDimension: "type" | "provider";
   numericalDimension: "none" | "actionability" | "specificity" | "length";
-  colorDimension: "none" | "type" | "provider" | "justification" | "sentiment";
+  colorDimension: "none" | "type" | "provider" | "justification" | "sentiment" | "coherence";
   hoveredProvider: number | null;
   hoveredItem: number | null;
   hoveredSentence: number | null;
@@ -114,7 +114,7 @@ export type SharedConfigActions = {
     dimension: "none" | "actionability" | "specificity" | "length",
   ) => void;
   setColorDimension: (
-    dimension: "none" | "type" | "provider" | "justification" | "sentiment",
+    dimension: "none" | "type" | "provider" | "justification" | "sentiment" | "coherence",
   ) => void;
   setHoveredProvider: (id: number | null) => void;
   setHoveredItem: (id: number | null) => void;
@@ -203,7 +203,7 @@ export const useSharedConfigStore = create<
           }),
         ),
       setColorDimension: (
-        dimension: "none" | "type" | "provider" | "justification" | "sentiment",
+        dimension: "none" | "type" | "provider" | "justification" | "sentiment" | "coherence",
       ) =>
         set(
           produce((state) => {
