@@ -4,13 +4,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AssistantTools from "@/components/AssistantTools";
 import AuthPanel from "@/components/AuthPanel";
 import DraftEditor from "@/components/DraftEditor";
-import MindMapGraph from "@/components/MindMapGraph";
+import MindMapGraph, { EdgeClickData } from "@/components/MindMapGraph";
+import EdgeSuggestionPanel from "@/components/mindmap/EdgeSuggestionPanel";
 import SuggestionList from "@/components/SuggestionList";
 import FeedbackVis from "@/components/FeedbackVis/FeedbackVis"; // Import FeedbackVis
 import { useWriting } from "@/context/WritingContext";
 import { useFeedbackStore, useEssayStore, useSharedConfigStore } from "@/lib/vis-store"; // Import Stores
 import { FeedbackItem, Sentence } from "@/lib/vis-types"; // Import Types
 import { ArgumentClassification, TextSegment } from "@/lib/argumentTypes";
+import { analyzeCoherence, CoherenceAnalysis } from "@/lib/coherenceSuggestions";
 import {
   analyzePlan,
   analyzeSegments,
@@ -432,6 +434,10 @@ export default function WorkspacePage() {
   // View state for tab switcher
   const [viewMode, setViewMode] = useState<'mindmap' | 'feedback'>('mindmap');
 
+  // Edge suggestion panel state
+  const [selectedEdgeData, setSelectedEdgeData] = useState<EdgeClickData | null>(null);
+  const [edgeCoherenceAnalysis, setEdgeCoherenceAnalysis] = useState<CoherenceAnalysis | null>(null);
+
   const updatedAt = currentDraft?.updatedAt;
   const autosaveRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -607,6 +613,26 @@ export default function WorkspacePage() {
     },
     [segments, handleSegmentFocusChange]
   );
+
+  // Handle edge click to show coherence suggestions
+  const handleEdgeClick = useCallback((data: EdgeClickData) => {
+    setSelectedEdgeData(data);
+
+    // Analyze coherence and generate suggestions
+    const analysis = analyzeCoherence(
+      data.sourceText,
+      data.targetText,
+      data.sourceType,
+      data.targetType,
+      data.coherenceScore
+    );
+    setEdgeCoherenceAnalysis(analysis);
+  }, []);
+
+  const handleCloseEdgeSuggestionPanel = useCallback(() => {
+    setSelectedEdgeData(null);
+    setEdgeCoherenceAnalysis(null);
+  }, []);
 
   const runWithFeedback = async <T,>(
     actionKey: string,
@@ -1276,6 +1302,7 @@ export default function WorkspacePage() {
                   graph={depGraph}
                   activeNodeId={activeNodeId}
                   onNodeSelect={handleNodeSelectFromGraph}
+                  onEdgeClick={handleEdgeClick}
                 />
               ) : (
                 <FeedbackVis onBubbleSelect={handleFeedbackBubbleSelect} />
@@ -1283,6 +1310,16 @@ export default function WorkspacePage() {
             </div>
           </div>
         </div>
+
+        {/* Edge Suggestion Panel - appears when edge is clicked */}
+        {selectedEdgeData && (
+          <EdgeSuggestionPanel
+            analysis={edgeCoherenceAnalysis}
+            sourceText={selectedEdgeData.sourceText}
+            targetText={selectedEdgeData.targetText}
+            onClose={handleCloseEdgeSuggestionPanel}
+          />
+        )}
 
         {/* Hidden original containers to maintain structure if needed, but replaced above */}
         <div className="hidden">
