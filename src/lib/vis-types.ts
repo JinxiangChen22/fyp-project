@@ -45,7 +45,7 @@ export type RevisionItem = {
   id: number;
   feedback: number[];
   conversation: OpenAIType.ChatCompletionMessageParam[];
-  clusterDimension: "type" | "provider";
+  clusterDimension: "type" | "provider" | "cohesion";
   numericalDimension: "none" | "actionability" | "specificity" | "length";
   colorDimension: "none" | "type" | "provider" | "justification" | "sentiment" | "coherence";
   revision: {

@@ -90,7 +90,7 @@ export const useFeedbackStore = create<FeedbackState & FeedbackActions>()(
 
 export type SharedConfigState = {
   isLoading: boolean;
-  clusterDimension: "type" | "provider";
+  clusterDimension: "type" | "provider" | "cohesion";
   numericalDimension: "none" | "actionability" | "specificity" | "length";
   colorDimension: "none" | "type" | "provider" | "justification" | "sentiment" | "coherence";
   hoveredProvider: number | null;
@@ -109,7 +109,7 @@ export type SharedConfigState = {
 
 export type SharedConfigActions = {
   setLoading: (loading: boolean) => void;
-  setClusterDimension: (dimension: "type" | "provider") => void;
+  setClusterDimension: (dimension: "type" | "provider" | "cohesion") => void;
   setNumericalDimension: (
     dimension: "none" | "actionability" | "specificity" | "length",
   ) => void;
@@ -158,7 +158,7 @@ export const useSharedConfigStore = create<
             state.isLoading = loading;
           }),
         ),
-      setClusterDimension: (dimension: "type" | "provider") =>
+      setClusterDimension: (dimension: "type" | "provider" | "cohesion") =>
         set(
           produce((state) => {
             state.clusterDimension = dimension;

@@ -161,7 +161,13 @@ const PrepStation = () => {
     (acc, fb) => {
       if (!fb) return acc;
 
-      const key = (fb[clusterDimension] as string).toLowerCase();
+      // Handle cohesion dimension by using type as fallback
+      let key: string;
+      if (clusterDimension === 'cohesion') {
+        key = (fb.type || 'others').toLowerCase();
+      } else {
+        key = ((fb as any)[clusterDimension] as string || 'others').toLowerCase();
+      }
 
       if (!acc[key]) {
         acc[key] = [];

@@ -7,6 +7,7 @@ import DraftEditor from "@/components/DraftEditor";
 import MindMapGraph, { EdgeClickData, NodeClickData } from "@/components/MindMapGraph";
 import EdgeSuggestionPanel from "@/components/mindmap/EdgeSuggestionPanel";
 import NodeStrengthPanel from "@/components/mindmap/NodeStrengthPanel";
+import IsolatedSegmentPanel from "@/components/FeedbackVis/IsolatedSegmentPanel";
 import SuggestionList from "@/components/SuggestionList";
 import FeedbackVis from "@/components/FeedbackVis/FeedbackVis"; // Import FeedbackVis
 import { useWriting } from "@/context/WritingContext";
@@ -14,7 +15,8 @@ import { useFeedbackStore, useEssayStore, useSharedConfigStore } from "@/lib/vis
 import { FeedbackItem, Sentence } from "@/lib/vis-types"; // Import Types
 import { ArgumentClassification, TextSegment } from "@/lib/argumentTypes";
 import { analyzeCoherence, CoherenceAnalysis } from "@/lib/coherenceSuggestions";
-import { analyzeStrength, StrengthAnalysis } from "@/lib/argumentStrength";
+import { analyzeStrength, analyzeStrengthWithChildren, StrengthAnalysis } from "@/lib/argumentStrength";
+import { analyzeSegmentCohesion, CohesionAnalysis } from "@/lib/lexicalCohesion";
 import {
   analyzePlan,
   analyzeSegments,
@@ -444,6 +446,10 @@ export default function WorkspacePage() {
   const [selectedNodeData, setSelectedNodeData] = useState<NodeClickData | null>(null);
   const [nodeStrengthAnalysis, setNodeStrengthAnalysis] = useState<StrengthAnalysis | null>(null);
 
+  // Isolated segment panel state (for FeedbackVis bubbles)
+  const [selectedBubbleIndex, setSelectedBubbleIndex] = useState<number | null>(null);
+  const [bubbleCohesionAnalysis, setBubbleCohesionAnalysis] = useState<CohesionAnalysis | null>(null);
+
   const updatedAt = currentDraft?.updatedAt;
   const autosaveRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -615,6 +621,25 @@ export default function WorkspacePage() {
       if (segments[index]) {
         const segId = segments[index].id;
         handleSegmentFocusChange(segId);
+
+        // Analyze cohesion for the selected bubble and show panel
+        // Use the actual segment ID from the segments array, not a constructed ID
+        const segmentText = segments[index].text || '';
+        const actualSegmentId = segId || `segment-${index}`;
+        const analysis = analyzeSegmentCohesion(
+          actualSegmentId,
+          segmentText,
+          segments,
+          index // Pass the index for direct lookup
+        );
+        setSelectedBubbleIndex(index);
+        setBubbleCohesionAnalysis(analysis);
+
+        // Close other panels
+        setSelectedEdgeData(null);
+        setEdgeCoherenceAnalysis(null);
+        setSelectedNodeData(null);
+        setNodeStrengthAnalysis(null);
       }
     },
     [segments, handleSegmentFocusChange]
@@ -643,18 +668,76 @@ export default function WorkspacePage() {
   // Handle node content click to show strength panel
   const handleNodeContentClick = useCallback((data: NodeClickData) => {
     setSelectedNodeData(data);
-    // Analyze strength
-    const analysis = analyzeStrength(data.nodeText, data.nodeType);
+    // Analyze strength using child-aware analysis
+    const analysis = analyzeStrengthWithChildren(
+      data.nodeId,
+      data.nodeText,
+      data.nodeType,
+      depGraph
+    );
     setNodeStrengthAnalysis(analysis);
     // Close edge panel if open
     setSelectedEdgeData(null);
     setEdgeCoherenceAnalysis(null);
-  }, []);
+  }, [depGraph]);
 
   const handleCloseNodeStrengthPanel = useCallback(() => {
     setSelectedNodeData(null);
     setNodeStrengthAnalysis(null);
   }, []);
+
+  // Handle closing the isolated segment (bubble) panel
+  const handleCloseIsolatedSegmentPanel = useCallback(() => {
+    setSelectedBubbleIndex(null);
+    setBubbleCohesionAnalysis(null);
+  }, []);
+
+  // Handle updating segment text from isolated segment panel
+  const handleUpdateSegmentText = useCallback((segmentId: string, newText: string) => {
+    // Extract index from segmentId (format: "segment-N" or UUID)
+    let index: number;
+    const indexMatch = segmentId.match(/segment-(\d+)/);
+    if (indexMatch) {
+      index = parseInt(indexMatch[1], 10);
+    } else {
+      // Try to find by actual segment ID
+      index = segments.findIndex(s => s.id === segmentId);
+    }
+
+    if (index === -1 || !segments[index]) return;
+
+    // Update the segment
+    const updatedSegments = [...segments];
+    updatedSegments[index] = {
+      ...updatedSegments[index],
+      text: newText
+    };
+    setSegments(updatedSegments);
+
+    // Also update the draft content by replacing the segment text
+    // (Note: This is a simplified approach - in a real implementation,
+    // you would need to properly track offsets)
+    if (currentDraft) {
+      const next = {
+        ...currentDraft,
+        segments: updatedSegments,
+        updatedAt: new Date().toISOString()
+      };
+      setCurrentDraft(next);
+      queueSave(next);
+    }
+
+    // Re-analyze cohesion with updated segments
+    const analysis = analyzeSegmentCohesion(
+      segmentId,
+      newText,
+      updatedSegments,
+      index // Pass index for direct lookup
+    );
+    setBubbleCohesionAnalysis(analysis);
+
+    setFeedback("Segment text updated. Cohesion recalculated.");
+  }, [segments, currentDraft, setCurrentDraft, queueSave]);
 
   // Handle updating node text from strength panel
   const handleUpdateNodeText = useCallback((nodeId: string, newText: string) => {
@@ -1404,6 +1487,18 @@ export default function WorkspacePage() {
             nodeType={selectedNodeData.nodeType}
             onClose={handleCloseNodeStrengthPanel}
             onUpdateText={handleUpdateNodeText}
+          />
+        )}
+
+        {/* Isolated Segment Panel - appears when FeedbackVis bubble is clicked */}
+        {selectedBubbleIndex !== null && segments[selectedBubbleIndex] && (
+          <IsolatedSegmentPanel
+            analysis={bubbleCohesionAnalysis}
+            segmentId={segments[selectedBubbleIndex].id || `segment-${selectedBubbleIndex}`}
+            segmentText={segments[selectedBubbleIndex].text || ''}
+            segmentIndex={selectedBubbleIndex}
+            onClose={handleCloseIsolatedSegmentPanel}
+            onUpdateText={handleUpdateSegmentText}
           />
         )}
 

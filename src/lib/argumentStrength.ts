@@ -13,6 +13,7 @@
  */
 
 import { ClassificationType } from './argumentAnalyzer';
+import { DependencyGraph } from './types';
 
 // ============================================================================
 // Types
@@ -20,11 +21,18 @@ import { ClassificationType } from './argumentAnalyzer';
 
 export type StrengthLevel = 'weak' | 'moderate' | 'strong';
 
+// Mode of analysis: 'evidence' for leaf nodes, 'aggregate' for parent nodes
+export type AnalysisMode = 'evidence' | 'aggregate';
+
 export interface StrengthAnalysis {
   score: number;  // 0-1
   level: StrengthLevel;
+  mode: AnalysisMode;  // Whether this was analyzed as evidence or aggregated from children
   dimensions: StrengthDimensions;
   suggestions: StrengthSuggestion[];
+  // For aggregate mode: info about child nodes
+  childScores?: ChildScoreInfo[];
+  summaryMessage?: string;  // Simple summary for non-evidence nodes
 }
 
 export interface StrengthDimensions {
@@ -58,6 +66,13 @@ export interface StrengthSuggestion {
   description: string;
   example?: string;
   literatureRef?: string;
+}
+
+export interface ChildScoreInfo {
+  nodeId: string;
+  nodeType: ClassificationType;
+  score: number;
+  label: string;  // Short label for display
 }
 
 // ============================================================================
@@ -108,7 +123,7 @@ const CERTAINTY_MARKERS = [
 // ============================================================================
 
 /**
- * Analyze the argumentative strength of a text segment
+ * Analyze the argumentative strength of a text segment (evidence-based analysis)
  */
 export function analyzeStrength(
   text: string,
@@ -142,6 +157,7 @@ export function analyzeStrength(
   return {
     score,
     level,
+    mode: 'evidence',
     dimensions,
     suggestions
   };
@@ -455,4 +471,189 @@ export function getStrengthPriorityColor(priority: StrengthSuggestion['priority'
     case 'medium': return '#f59e0b';
     case 'low': return '#10b981';
   }
+}
+
+// ============================================================================
+// Child-Based Strength Analysis
+// ============================================================================
+
+// Node types that should use evidence-based analysis (leaf nodes)
+const EVIDENCE_NODE_TYPES: ClassificationType[] = ['supporting_evidence', 'counter_evidence'];
+
+// Node types that aggregate from children
+const AGGREGATE_NODE_TYPES: ClassificationType[] = ['main_argument', 'key_point', 'counter_argument'];
+
+// Fixed scores for special node types
+const FIXED_SCORE_TYPES: Partial<Record<ClassificationType, number>> = {
+  discussion: 0.55,
+  draft: 0.30
+};
+
+/**
+ * Analyze strength considering child nodes in the dependency graph
+ * - Evidence nodes: use evidence-based analysis
+ * - Parent nodes: aggregate from children
+ * - Discussion/Draft: fixed scores
+ */
+export function analyzeStrengthWithChildren(
+  nodeId: string,
+  nodeText: string,
+  nodeType: ClassificationType,
+  depGraph: DependencyGraph
+): StrengthAnalysis {
+  // Check if this node type has a fixed score
+  if (nodeType in FIXED_SCORE_TYPES) {
+    return createFixedScoreAnalysis(nodeType, FIXED_SCORE_TYPES[nodeType]!);
+  }
+
+  // Check if this is an evidence node (should use evidence-based analysis)
+  if (EVIDENCE_NODE_TYPES.includes(nodeType)) {
+    return analyzeStrength(nodeText, nodeType);
+  }
+
+  // For aggregate node types, check for children
+  const node = depGraph[nodeId];
+  const childIds = node?.children || [];
+
+  // If no children, fall back to evidence-based analysis but with lower weight
+  if (childIds.length === 0) {
+    const baseAnalysis = analyzeStrength(nodeText, nodeType);
+    return {
+      ...baseAnalysis,
+      mode: 'aggregate',
+      summaryMessage: getNoChildrenMessage(nodeType),
+      childScores: []
+    };
+  }
+
+  // Calculate child scores recursively
+  const childScores: ChildScoreInfo[] = [];
+  let totalScore = 0;
+
+  for (const childId of childIds) {
+    const childNode = depGraph[childId];
+    if (!childNode) continue;
+
+    const childType = (childNode.type as ClassificationType) || 'discussion';
+    const childText = childNode.text || childNode.prompt || '';
+
+    // Recursively analyze child
+    const childAnalysis = analyzeStrengthWithChildren(childId, childText, childType, depGraph);
+
+    childScores.push({
+      nodeId: childId,
+      nodeType: childType,
+      score: childAnalysis.score,
+      label: getNodeTypeLabel(childType)
+    });
+
+    totalScore += childAnalysis.score;
+  }
+
+  // Calculate average score from children
+  const avgScore = childScores.length > 0 ? totalScore / childScores.length : 0.3;
+
+  // Determine level
+  const level: StrengthLevel = avgScore < 0.4 ? 'weak' : avgScore < 0.7 ? 'moderate' : 'strong';
+
+  // Create empty dimensions for aggregate mode
+  const emptyDimensions: StrengthDimensions = {
+    evidenceType: { score: 0, type: 'none', detected: [] },
+    sourceCredibility: { score: 0, hasCitation: false, detected: [] },
+    hedging: { score: 0, level: 'moderate', detected: [] },
+    specificity: { score: 0, hasNumbers: false, hasNames: false, detected: [] }
+  };
+
+  return {
+    score: avgScore,
+    level,
+    mode: 'aggregate',
+    dimensions: emptyDimensions,
+    suggestions: [],  // No detailed suggestions for aggregate nodes
+    childScores,
+    summaryMessage: getSummaryMessage(avgScore, nodeType, childScores.length)
+  };
+}
+
+/**
+ * Create analysis for fixed-score node types (discussion, draft)
+ */
+function createFixedScoreAnalysis(nodeType: ClassificationType, score: number): StrengthAnalysis {
+  const level: StrengthLevel = score < 0.4 ? 'weak' : score < 0.7 ? 'moderate' : 'strong';
+
+  const emptyDimensions: StrengthDimensions = {
+    evidenceType: { score: 0, type: 'none', detected: [] },
+    sourceCredibility: { score: 0, hasCitation: false, detected: [] },
+    hedging: { score: 0, level: 'moderate', detected: [] },
+    specificity: { score: 0, hasNumbers: false, hasNames: false, detected: [] }
+  };
+
+  const messages: Record<string, string> = {
+    discussion: 'Discussion sections connect and explore ideas. Strength is not evaluated by evidence.',
+    draft: 'This is a draft section. Complete the content to receive a full evaluation.'
+  };
+
+  return {
+    score,
+    level,
+    mode: 'aggregate',
+    dimensions: emptyDimensions,
+    suggestions: [],
+    childScores: [],
+    summaryMessage: messages[nodeType] || 'This section type does not require evidence evaluation.'
+  };
+}
+
+/**
+ * Get summary message based on score and node type
+ */
+function getSummaryMessage(score: number, nodeType: ClassificationType, childCount: number): string {
+  const typeLabels: Record<string, string> = {
+    main_argument: 'main argument',
+    key_point: 'key point',
+    counter_argument: 'counter argument'
+  };
+  const typeLabel = typeLabels[nodeType] || 'argument';
+
+  if (childCount === 0) {
+    return `This ${typeLabel} has no supporting evidence. Consider adding child nodes.`;
+  }
+
+  if (score >= 0.8) {
+    return `Excellent! This ${typeLabel} has strong support from ${childCount} child node${childCount > 1 ? 's' : ''}.`;
+  } else if (score >= 0.6) {
+    return `Good support for this ${typeLabel}. The ${childCount} child node${childCount > 1 ? 's provide' : ' provides'} solid backing.`;
+  } else if (score >= 0.4) {
+    return `Moderate support. Consider strengthening the evidence in the ${childCount} supporting node${childCount > 1 ? 's' : ''}.`;
+  } else {
+    return `Weak support. The ${childCount} child node${childCount > 1 ? 's need' : ' needs'} stronger evidence.`;
+  }
+}
+
+/**
+ * Get message for nodes with no children
+ */
+function getNoChildrenMessage(nodeType: ClassificationType): string {
+  const messages: Record<string, string> = {
+    main_argument: 'This main argument needs key points to support it. Add child nodes with evidence.',
+    key_point: 'This key point needs supporting evidence. Add child nodes with data or examples.',
+    counter_argument: 'This counter argument needs evidence to back it up. Add supporting details.'
+  };
+  return messages[nodeType] || 'Add child nodes to strengthen this argument.';
+}
+
+/**
+ * Get human-readable label for node type
+ */
+function getNodeTypeLabel(nodeType: ClassificationType): string {
+  const labels: Record<string, string> = {
+    main_argument: 'Main Argument',
+    key_point: 'Key Point',
+    supporting_evidence: 'Evidence',
+    counter_argument: 'Counter',
+    counter_evidence: 'Counter Evidence',
+    discussion: 'Discussion',
+    draft: 'Draft'
+  };
+  return labels[nodeType] || nodeType;
 }

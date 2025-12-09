@@ -103,20 +103,20 @@ const Menu = (props: MenuProps) => {
               tabIndex={0}
               className="dropdown-content menu bg-base-100 rounded-md z-[1] p-2 shadow text-xs w-28 mt-1"
             >
-              <li title="Provider is the source of the feedback.">
-                <a
-                  onClick={() => setClusterDimension("provider")}
-                  className={clusterDimension === "provider" ? "active" : ""}
-                >
-                  Provider
-                </a>
-              </li>
-              <li title="Type is the target writing element of feedback.">
+              <li title="Type is the argument classification (main argument, evidence, etc.)">
                 <a
                   onClick={() => setClusterDimension("type")}
                   className={clusterDimension === "type" ? "active" : ""}
                 >
                   Type
+                </a>
+              </li>
+              <li title="Cohesion groups paragraphs by lexical similarity (Halliday & Hasan 1976)">
+                <a
+                  onClick={() => setClusterDimension("cohesion")}
+                  className={clusterDimension === "cohesion" ? "active" : ""}
+                >
+                  Cohesion
                 </a>
               </li>
             </ul>
@@ -134,23 +134,7 @@ const Menu = (props: MenuProps) => {
               tabIndex={0}
               className="dropdown-content menu bg-base-100 rounded-md z-[1] p-2 shadow text-xs w-28 mt-1"
             >
-              <li>
-                <a
-                  onClick={() => setColorDimension("none")}
-                  className={colorDimension === "none" ? "active" : ""}
-                >
-                  None
-                </a>
-              </li>
-              <li title="Provider is the source of the feedback.">
-                <a
-                  onClick={() => setColorDimension("provider")}
-                  className={colorDimension === "provider" ? "active" : ""}
-                >
-                  Provider
-                </a>
-              </li>
-              <li title="Type is the target writing element of feedback.">
+              <li title="Type is the argument classification (main argument, evidence, etc.)">
                 <a
                   onClick={() => setColorDimension("type")}
                   className={colorDimension === "type" ? "active" : ""}
@@ -158,23 +142,7 @@ const Menu = (props: MenuProps) => {
                   Type
                 </a>
               </li>
-              <li title="Justification is whether the feedback is justified with reasons.">
-                <a
-                  onClick={() => setColorDimension("justification")}
-                  className={colorDimension === "justification" ? "active" : ""}
-                >
-                  Justification
-                </a>
-              </li>
-              <li title="Sentiment is whether the feedback is positive or negative.">
-                <a
-                  onClick={() => setColorDimension("sentiment")}
-                  className={colorDimension === "sentiment" ? "active" : ""}
-                >
-                  Sentiment
-                </a>
-              </li>
-              <li title="Coherence is the logical connection strength between argument segments.">
+              <li title="Coherence shows the connection strength between paragraphs.">
                 <a
                   onClick={() => setColorDimension("coherence")}
                   className={colorDimension === "coherence" ? "active" : ""}
@@ -197,40 +165,20 @@ const Menu = (props: MenuProps) => {
               tabIndex={0}
               className="dropdown-content menu bg-base-100 rounded-md z-[1] p-2 shadow text-xs w-28 mt-1"
             >
-              <li title="">
+              <li title="All bubbles have equal size">
                 <a
                   onClick={() => setNumericalDimension("none")}
                   className={numericalDimension === "none" ? "active" : ""}
                 >
-                  None
+                  Equal
                 </a>
               </li>
-              <li title="Length is the number of words in the feedback.">
+              <li title="Length is the number of words in the paragraph.">
                 <a
                   onClick={() => setNumericalDimension("length")}
                   className={numericalDimension === "length" ? "active" : ""}
                 >
                   Length
-                </a>
-              </li>
-              <li title="Actionability is the number of actionable suggestions in the feedback.">
-                <a
-                  onClick={() => setNumericalDimension("actionability")}
-                  className={
-                    numericalDimension === "actionability" ? "active" : ""
-                  }
-                >
-                  Actionability
-                </a>
-              </li>
-              <li title="Specificity is the degree to which the feedback is specific and detailed.">
-                <a
-                  onClick={() => setNumericalDimension("specificity")}
-                  className={
-                    numericalDimension === "specificity" ? "active" : ""
-                  }
-                >
-                  Specificity
                 </a>
               </li>
             </ul>

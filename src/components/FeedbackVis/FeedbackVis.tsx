@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useState } from "react";
+import React, { useRef, useEffect, useState, useMemo } from "react";
 import {
   useFeedbackStore,
   useSharedConfigStore,
@@ -10,6 +10,12 @@ import Legend from "@/components/FeedbackVis/Legend/Legend";
 import { cn, getColor, normalizeAndTransform, eventTracker } from "@/lib/vis-utils";
 import { cosineSimilarity } from "fast-cosine-similarity";
 import * as d3 from "d3";
+import {
+  buildCohesionMatrix,
+  getCohesionColor as getLexicalCohesionColor,
+  CohesionMatrix
+} from "@/lib/lexicalCohesion";
+import { Segment } from "@/lib/types";
 
 interface FeedbackVisProps {
   classes?: string;
@@ -48,6 +54,22 @@ const FeedbackVis = (props: FeedbackVisProps) => {
     height: number;
   } | null>(null);
 
+  // Calculate cohesion matrix for clustering (must be outside useEffect)
+  const cohesionMatrix = useMemo<CohesionMatrix | null>(() => {
+    if (clusterDimension !== 'cohesion' && colorDimension !== 'coherence') return null;
+    if (allFeedback.length === 0) return null;
+    // Convert feedback items to segments for cohesion analysis
+    const segments: Segment[] = allFeedback.map((item, i) => ({
+      id: `segment-${i}`,
+      label: item.type || 'discussion',
+      text: item.content || '',
+      start: 0,
+      end: (item.content || '').length,
+      reason: ''
+    }));
+    return buildCohesionMatrix(segments);
+  }, [allFeedback, clusterDimension, colorDimension]);
+
   useEffect(() => {
     // Calculate the container dimensions
     const updateDimensions = () => {
@@ -84,21 +106,51 @@ const FeedbackVis = (props: FeedbackVisProps) => {
       color: string;
     }>;
 
+    // Calculate cohesion group for each segment (connected = "Connected", isolated = "Isolated")
+    const getCohesionGroup = (index: number): string => {
+      if (!cohesionMatrix || index >= cohesionMatrix.segments.length) return "Others";
+      const segmentId = cohesionMatrix.segments[index];
+      return cohesionMatrix.isolated.includes(segmentId) ? "Isolated" : "Connected";
+    };
+
     // Calculate nodes
     const calculateNodes = () => {
       // Use 'length' or 1 as default if numericalDimension is 'none'
       const values = allFeedback.map((item: any) => numericalDimension === "none" ? 1 : (item[numericalDimension] || 1));
-      
+
       const transformedValues = normalizeAndTransform(values, (v) => v);
 
-      const feedbackWithTransformedValues = allFeedback.map((item, index) => ({
-        ...item,
-        transformedValues: transformedValues[index],
-      }));
+      const feedbackWithTransformedValues = allFeedback.map((item, index) => {
+        // Determine group based on cluster dimension
+        let group: string;
+        if (clusterDimension === 'cohesion') {
+          group = getCohesionGroup(index);
+        } else {
+          group = (item as any)[clusterDimension] || "Others";
+        }
+
+        // Calculate cohesion score for coloring if using cohesion color
+        let cohesionScore = 0.5;
+        if (colorDimension === 'coherence' && cohesionMatrix && index < cohesionMatrix.segments.length) {
+          // Calculate average similarity for this segment
+          const row = cohesionMatrix.matrix[index];
+          const others = row.filter((_, i) => i !== index);
+          const rawScore = others.length > 0 ? others.reduce((sum, val) => sum + val, 0) / others.length : 0;
+          // Amplify score (10x) to match the amplification in lexicalCohesion.ts
+          cohesionScore = Math.min(1, rawScore * 10);
+        }
+
+        return {
+          ...item,
+          transformedValues: transformedValues[index],
+          group,
+          cohesionScore
+        };
+      });
 
       const groupedFeedback = d3.group(
         feedbackWithTransformedValues,
-        (item: any) => item[clusterDimension] || "Others",
+        (item: any) => item.group,
       );
 
       const data = {
@@ -108,10 +160,12 @@ const FeedbackVis = (props: FeedbackVisProps) => {
             id: item.id,
             group,
             value: item.transformedValues,
-            color: item[colorDimension],
+            color: colorDimension === 'coherence' ? item.cohesionScore : item[colorDimension],
+            cohesionScore: item.cohesionScore,
             embeddings: item.embeddings,
             sentences: item.detection,
-            source: item.source, // Ensure source is mapped
+            source: item.source,
+            content: item.content, // Pass content for panel display
           })),
         })),
       };
@@ -329,11 +383,17 @@ const FeedbackVis = (props: FeedbackVisProps) => {
     const getCircleOpacity = (d: any) =>
       currentSelectedItems.includes(d.data.id) ? 1 : 0.8;
 
-    // Get cilcle fill color based on categorical dimension
-    const getFillColor = (d: any) =>
-      currentSelectedItems.includes(d.data.id)
-        ? "#e5e6e6"
-        : getColor(colorDimension)(d.data.color as never);
+    // Get circle fill color based on categorical dimension
+    const getFillColor = (d: any) => {
+      if (currentSelectedItems.includes(d.data.id)) {
+        return "#e5e6e6";
+      }
+      // Use cohesion color for coherence dimension
+      if (colorDimension === 'coherence' && typeof d.data.cohesionScore === 'number') {
+        return getLexicalCohesionColor(d.data.cohesionScore);
+      }
+      return getColor(colorDimension)(d.data.color as never);
+    };
 
     // Setup simulation
     const setupSimulation = (nodes: any[]) => {
@@ -455,6 +515,7 @@ const FeedbackVis = (props: FeedbackVisProps) => {
     numericalDimension,
     colorDimension,
     allFeedback.length,
+    cohesionMatrix,
   ]);
 
   useEffect(() => {

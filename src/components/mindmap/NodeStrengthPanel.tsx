@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   StrengthAnalysis,
   StrengthSuggestion,
+  ChildScoreInfo,
   getStrengthColor,
   getStrengthLevelLabel,
   getStrengthSuggestionIcon,
@@ -47,6 +48,7 @@ export default function NodeStrengthPanel({
 
   const strengthColor = getStrengthColor(analysis.score);
   const levelLabel = getStrengthLevelLabel(analysis.level);
+  const isEvidenceMode = analysis.mode === 'evidence';
 
   const handleSave = () => {
     if (editedText.trim() !== nodeText.trim()) {
@@ -111,32 +113,63 @@ export default function NodeStrengthPanel({
         </div>
       </div>
 
-      {/* Dimension Breakdown */}
-      <div className="p-4 border-b border-gray-100 bg-gray-50">
-        <h4 className="text-sm font-medium text-gray-700 mb-3">Analysis Breakdown</h4>
-        <div className="space-y-2">
-          <DimensionBar
-            label="Evidence Type"
-            score={analysis.dimensions.evidenceType.score}
-            detail={analysis.dimensions.evidenceType.type}
-          />
-          <DimensionBar
-            label="Source Credibility"
-            score={analysis.dimensions.sourceCredibility.score}
-            detail={analysis.dimensions.sourceCredibility.hasCitation ? 'Has citation' : 'No citation'}
-          />
-          <DimensionBar
-            label="Certainty Level"
-            score={analysis.dimensions.hedging.score}
-            detail={analysis.dimensions.hedging.level}
-          />
-          <DimensionBar
-            label="Specificity"
-            score={analysis.dimensions.specificity.score}
-            detail={analysis.dimensions.specificity.hasNumbers ? 'Has data' : 'General'}
-          />
-        </div>
-      </div>
+      {/* Content varies based on mode */}
+      {isEvidenceMode ? (
+        // Evidence Mode: Show detailed analysis breakdown
+        <>
+          <div className="p-4 border-b border-gray-100 bg-gray-50">
+            <h4 className="text-sm font-medium text-gray-700 mb-3">Analysis Breakdown</h4>
+            <div className="space-y-2">
+              <DimensionBar
+                label="Evidence Type"
+                score={analysis.dimensions.evidenceType.score}
+                detail={analysis.dimensions.evidenceType.type}
+              />
+              <DimensionBar
+                label="Source Credibility"
+                score={analysis.dimensions.sourceCredibility.score}
+                detail={analysis.dimensions.sourceCredibility.hasCitation ? 'Has citation' : 'No citation'}
+              />
+              <DimensionBar
+                label="Certainty Level"
+                score={analysis.dimensions.hedging.score}
+                detail={analysis.dimensions.hedging.level}
+              />
+              <DimensionBar
+                label="Specificity"
+                score={analysis.dimensions.specificity.score}
+                detail={analysis.dimensions.specificity.hasNumbers ? 'Has data' : 'General'}
+              />
+            </div>
+          </div>
+        </>
+      ) : (
+        // Aggregate Mode: Show summary message and child scores
+        <>
+          {/* Summary Message */}
+          {analysis.summaryMessage && (
+            <div className="p-4 border-b border-gray-100 bg-blue-50">
+              <p className="text-sm text-blue-800">
+                {analysis.summaryMessage}
+              </p>
+            </div>
+          )}
+
+          {/* Child Scores */}
+          {analysis.childScores && analysis.childScores.length > 0 && (
+            <div className="p-4 border-b border-gray-100 bg-gray-50">
+              <h4 className="text-sm font-medium text-gray-700 mb-3">
+                Supporting Nodes ({analysis.childScores.length})
+              </h4>
+              <div className="space-y-2 max-h-32 overflow-y-auto">
+                {analysis.childScores.map((child, index) => (
+                  <ChildScoreBar key={child.nodeId || index} child={child} />
+                ))}
+              </div>
+            </div>
+          )}
+        </>
+      )}
 
       {/* Editable Text */}
       <div className="p-4 border-b border-gray-100">
@@ -190,25 +223,48 @@ export default function NodeStrengthPanel({
         )}
       </div>
 
-      {/* Suggestions */}
+      {/* Suggestions - Only for evidence mode */}
       <div className="flex-1 overflow-y-auto p-4">
         <h4 className="text-sm font-medium text-gray-700 mb-3">
-          Improvement Suggestions
+          {isEvidenceMode ? 'Improvement Suggestions' : 'Summary'}
           <span className="ml-2 text-xs text-gray-400">
             (Based on Walton 2006)
           </span>
         </h4>
 
-        {analysis.suggestions.length === 0 ? (
-          <div className="text-center py-6 text-gray-500">
-            <span className="text-2xl">💪</span>
-            <p className="mt-2 text-sm">This argument is well-constructed!</p>
-          </div>
+        {isEvidenceMode ? (
+          // Evidence mode: show detailed suggestions
+          analysis.suggestions.length === 0 ? (
+            <div className="text-center py-6 text-gray-500">
+              <span className="text-2xl">💪</span>
+              <p className="mt-2 text-sm">This argument is well-constructed!</p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {analysis.suggestions.map((suggestion, index) => (
+                <SuggestionCard key={index} suggestion={suggestion} />
+              ))}
+            </div>
+          )
         ) : (
-          <div className="space-y-3">
-            {analysis.suggestions.map((suggestion, index) => (
-              <SuggestionCard key={index} suggestion={suggestion} />
-            ))}
+          // Aggregate mode: show simple summary
+          <div className="text-center py-6 text-gray-500">
+            {analysis.score >= 0.7 ? (
+              <>
+                <span className="text-2xl">✅</span>
+                <p className="mt-2 text-sm">This argument has strong supporting evidence!</p>
+              </>
+            ) : analysis.score >= 0.4 ? (
+              <>
+                <span className="text-2xl">📝</span>
+                <p className="mt-2 text-sm">Consider strengthening the supporting evidence.</p>
+              </>
+            ) : (
+              <>
+                <span className="text-2xl">⚠️</span>
+                <p className="mt-2 text-sm">This argument needs more supporting evidence.</p>
+              </>
+            )}
           </div>
         )}
       </div>
@@ -236,6 +292,32 @@ function DimensionBar({ label, score, detail }: DimensionBarProps) {
         />
       </div>
       <span className="text-xs text-gray-500 w-20 text-right capitalize">{detail}</span>
+    </div>
+  );
+}
+
+// Child score bar component
+interface ChildScoreBarProps {
+  child: ChildScoreInfo;
+}
+
+function ChildScoreBar({ child }: ChildScoreBarProps) {
+  const color = getStrengthColor(child.score);
+
+  return (
+    <div className="flex items-center gap-2">
+      <span className="text-xs text-gray-600 w-24 shrink-0 truncate" title={child.label}>
+        {child.label}
+      </span>
+      <div className="flex-1 bg-gray-200 rounded-full h-1.5">
+        <div
+          className="h-1.5 rounded-full"
+          style={{ width: `${child.score * 100}%`, backgroundColor: color }}
+        />
+      </div>
+      <span className="text-xs font-medium w-10 text-right" style={{ color }}>
+        {Math.round(child.score * 100)}%
+      </span>
     </div>
   );
 }
