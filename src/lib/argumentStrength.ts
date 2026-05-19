@@ -484,9 +484,12 @@ const EVIDENCE_NODE_TYPES: ClassificationType[] = ['supporting_evidence', 'count
 const AGGREGATE_NODE_TYPES: ClassificationType[] = ['main_argument', 'key_point', 'counter_argument'];
 
 // Fixed scores for special node types
+// Conclusion is given a fixed mid-high score because it's a structural
+// summary, not a claim that needs argumentative strength evaluation.
 const FIXED_SCORE_TYPES: Partial<Record<ClassificationType, number>> = {
   discussion: 0.55,
-  draft: 0.30
+  draft: 0.30,
+  conclusion: 0.70
 };
 
 /**

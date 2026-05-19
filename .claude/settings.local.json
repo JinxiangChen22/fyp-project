@@ -1,8 +1,10 @@
 {
   "permissions": {
     "allow": [
-      "Bash(npm run build:*)",
-      "Bash(git checkout:*)"
+      "Bash(git commit -m \"$(cat <<''EOF''\nfeat: Add argument strength analysis with Walton (2006) theory\n\n- Create argumentStrength.ts with evidence type, source credibility,\n  hedging, and specificity analysis based on Walton''s critical argumentation\n- Add NodeStrengthPanel component for manual editing of argument nodes\n- Update ArgumentNode with strength indicator bar and variable border width\n- Add onNodeContentClick handler to MindMapGraph for node analysis\n- Integrate strength panel into WorkspacePage with edit capability\n- Add Quick Fix transition insertion to EdgeSuggestionPanel\n- Extend coherenceSuggestions.ts with transition word suggestions\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nCo-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>\nEOF\n)\")",
+      "Bash(git commit:*)",
+      "Bash(npx tsc:*)",
+      "Bash(npm run build:*)"
     ],
     "deny": [],
     "ask": []

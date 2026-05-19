@@ -77,7 +77,16 @@ const ArgumentNode = ({ id, data, selected }: NodeProps<ArgumentNodeData>) => {
             </span>
           </div>
 
-          <div className="text-sm font-medium text-gray-700 leading-snug">
+          <div
+            className="text-sm font-medium text-gray-700 leading-snug overflow-hidden"
+            style={{
+              display: '-webkit-box',
+              WebkitLineClamp: 3,
+              WebkitBoxOrient: 'vertical',
+              wordBreak: 'break-word',
+            }}
+            title={data.summary}
+          >
             {data.summary}
           </div>
 

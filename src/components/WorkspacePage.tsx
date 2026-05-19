@@ -10,6 +10,8 @@ import NodeStrengthPanel from "@/components/mindmap/NodeStrengthPanel";
 import IsolatedSegmentPanel from "@/components/FeedbackVis/IsolatedSegmentPanel";
 import SuggestionList from "@/components/SuggestionList";
 import FeedbackVis from "@/components/FeedbackVis/FeedbackVis"; // Import FeedbackVis
+import RevisionPriorityPanel from "@/components/RevisionPriorityPanel";
+import { buildRevisionPriority, PriorityItem } from "@/lib/revisionPriority";
 import { useWriting } from "@/context/WritingContext";
 import { useFeedbackStore, useEssayStore, useSharedConfigStore } from "@/lib/vis-store"; // Import Stores
 import { FeedbackItem, Sentence } from "@/lib/vis-types"; // Import Types
@@ -142,15 +144,22 @@ function prepareSegmentsForPlanning(value: string, segments: Segment[]) {
     return segment;
   });
 
-  if (
-    withOffsets.length > 0 &&
-    withOffsets.every((segment) => segmentHasOffsets(segment))
-  ) {
-    return withOffsets.sort(
+  // Always merge consecutive same-label segments before building the graph,
+  // so e.g. three consecutive supporting_evidence sentences become ONE node.
+  const allHaveOffsets =
+    withOffsets.length > 0 && withOffsets.every((segment) => segmentHasOffsets(segment));
+
+  if (allHaveOffsets) {
+    const sortedWithOffsets = [...withOffsets].sort(
       (a, b) => (a.start ?? 0) - (b.start ?? 0) || (a.end ?? 0) - (b.end ?? 0)
     );
+    return mergeSegmentsByLabel(value, sortedWithOffsets).map((segment) => ({
+      ...segment,
+      id: segment.id ?? createSegmentId()
+    }));
   }
 
+  // Fallback path: offsets missing for some segments → use paragraph aggregation
   const merged = mergeSegmentsByLabel(value, withOffsets);
   const paragraphs = aggregateParagraphSegments(value, merged);
   const fallback = paragraphs.length > 0 ? paragraphs : merged;
@@ -164,6 +173,7 @@ const LABEL_TO_CLASSIFICATION_MAP: Record<string, ArgumentClassification> = {
   main: "main_argument",
   thesis: "main_argument",
   claim: "main_argument",
+  conclusion: "conclusion",
   key: "key_point",
   keyword: "key_point",
   idea: "key_point",
@@ -171,8 +181,12 @@ const LABEL_TO_CLASSIFICATION_MAP: Record<string, ArgumentClassification> = {
   evidence: "supporting_evidence",
   discussion: "discussion",
   counter: "counter_argument",
+  counterargument: "counter_argument",
   rebuttal: "counter_argument",
   opposition: "counter_argument",
+  counter_evidence: "counter_evidence",
+  counterevidence: "counter_evidence",
+  "counter-evidence": "counter_evidence",
   refute: "counter_evidence",
   refutation: "counter_evidence",
   critique: "counter_evidence",
@@ -436,7 +450,7 @@ export default function WorkspacePage() {
   const [lockMapping, setLockMapping] = useState(true);
 
   // View state for tab switcher
-  const [viewMode, setViewMode] = useState<'mindmap' | 'feedback'>('mindmap');
+  const [viewMode, setViewMode] = useState<'priority' | 'mindmap' | 'feedback'>('priority');
 
   // Edge suggestion panel state
   const [selectedEdgeData, setSelectedEdgeData] = useState<EdgeClickData | null>(null);
@@ -591,28 +605,51 @@ export default function WorkspacePage() {
       setActiveSegmentId(segmentId);
       if (nodeId) {
         setActiveNodeId(nodeId);
-        return;
-      }
-      if (segmentId && segmentNodeMap[segmentId]) {
+      } else if (segmentId && segmentNodeMap[segmentId]) {
         setActiveNodeId(segmentNodeMap[segmentId]);
       } else {
         setActiveNodeId(null);
       }
+
+      // Sync FeedbackVis bubble highlight via shared zustand store
+      const visConfig = useSharedConfigStore.getState();
+      if (!segmentId) {
+        visConfig.setHoveredItem(null);
+        return;
+      }
+      const segIndex = segments.findIndex(
+        (s, i) => (s.id || `segment-${i}`) === segmentId
+      );
+      visConfig.setHoveredItem(segIndex >= 0 ? segIndex : null);
     },
-    [segmentNodeMap]
+    [segmentNodeMap, segments]
   );
 
   const handleNodeSelectFromGraph = useCallback(
     (nodeId: string | null) => {
       setActiveNodeId(nodeId);
+      const visConfig = useSharedConfigStore.getState();
+
       if (!nodeId) {
         setActiveSegmentId(null);
+        visConfig.setHoveredItem(null);
         return;
       }
       const entry = Object.entries(segmentNodeMap).find(([, mapped]) => mapped === nodeId);
-      setActiveSegmentId(entry ? entry[0] : null);
+      const resolvedSegmentId = entry ? entry[0] : null;
+      setActiveSegmentId(resolvedSegmentId);
+
+      // Sync FeedbackVis bubble highlight
+      if (resolvedSegmentId) {
+        const segIndex = segments.findIndex(
+          (s, i) => (s.id || `segment-${i}`) === resolvedSegmentId
+        );
+        visConfig.setHoveredItem(segIndex >= 0 ? segIndex : null);
+      } else {
+        visConfig.setHoveredItem(null);
+      }
     },
-    [segmentNodeMap]
+    [segmentNodeMap, segments]
   );
 
   const handleFeedbackBubbleSelect = useCallback(
@@ -658,7 +695,28 @@ export default function WorkspacePage() {
       data.coherenceScore
     );
     setEdgeCoherenceAnalysis(analysis);
-  }, []);
+
+    // Highlight the source node in MindMap and sync FeedbackVis bubble
+    setActiveNodeId(data.sourceId);
+    const visConfig = useSharedConfigStore.getState();
+    const sourceNode = depGraph[data.sourceId];
+    let resolvedSegmentId: string | null = null;
+    if (sourceNode?.metadata?.segmentId) {
+      resolvedSegmentId = sourceNode.metadata.segmentId as string;
+    } else {
+      const entry = Object.entries(segmentNodeMap).find(([, mapped]) => mapped === data.sourceId);
+      resolvedSegmentId = entry ? entry[0] : null;
+    }
+    setActiveSegmentId(resolvedSegmentId);
+    if (resolvedSegmentId) {
+      const segIndex = segments.findIndex(
+        (s, i) => (s.id || `segment-${i}`) === resolvedSegmentId
+      );
+      visConfig.setHoveredItem(segIndex >= 0 ? segIndex : null);
+    } else {
+      visConfig.setHoveredItem(null);
+    }
+  }, [depGraph, segmentNodeMap, segments]);
 
   const handleCloseEdgeSuggestionPanel = useCallback(() => {
     setSelectedEdgeData(null);
@@ -668,6 +726,30 @@ export default function WorkspacePage() {
   // Handle node content click to show strength panel
   const handleNodeContentClick = useCallback((data: NodeClickData) => {
     setSelectedNodeData(data);
+    setActiveNodeId(data.nodeId);
+
+    // Find corresponding segment from depGraph node's metadata or segmentNodeMap
+    const node = depGraph[data.nodeId];
+    let resolvedSegmentId: string | null = null;
+    if (node?.metadata?.segmentId) {
+      resolvedSegmentId = node.metadata.segmentId as string;
+    } else {
+      const entry = Object.entries(segmentNodeMap).find(([, mapped]) => mapped === data.nodeId);
+      resolvedSegmentId = entry ? entry[0] : null;
+    }
+    setActiveSegmentId(resolvedSegmentId);
+
+    // Sync FeedbackVis bubble highlight
+    const visConfig = useSharedConfigStore.getState();
+    if (resolvedSegmentId) {
+      const segIndex = segments.findIndex(
+        (s, i) => (s.id || `segment-${i}`) === resolvedSegmentId
+      );
+      visConfig.setHoveredItem(segIndex >= 0 ? segIndex : null);
+    } else {
+      visConfig.setHoveredItem(null);
+    }
+
     // Analyze strength using child-aware analysis
     const analysis = analyzeStrengthWithChildren(
       data.nodeId,
@@ -679,7 +761,7 @@ export default function WorkspacePage() {
     // Close edge panel if open
     setSelectedEdgeData(null);
     setEdgeCoherenceAnalysis(null);
-  }, [depGraph]);
+  }, [depGraph, segmentNodeMap, segments]);
 
   const handleCloseNodeStrengthPanel = useCallback(() => {
     setSelectedNodeData(null);
@@ -691,6 +773,63 @@ export default function WorkspacePage() {
     setSelectedBubbleIndex(null);
     setBubbleCohesionAnalysis(null);
   }, []);
+
+  // ── Revision Priority: merge MindMap + BubbleGraph signals into one list ─
+  const priorityItems = useMemo<PriorityItem[]>(
+    () => buildRevisionPriority(depGraph, segments),
+    [depGraph, segments]
+  );
+
+  // Jump from a PriorityItem to the relevant view.
+  // Each click handler we delegate to (handleNodeContentClick / handleEdgeClick /
+  // handleFeedbackBubbleSelect) already performs full three-way sync across
+  // the editor, the MindMap, and the FeedbackVis (hoveredItem).
+  const handlePriorityJump = useCallback(
+    (item: PriorityItem) => {
+      if (item.source === 'segment_cohesion') {
+        setViewMode('feedback');
+        if (typeof item.segmentIndex === 'number') {
+          setTimeout(() => handleFeedbackBubbleSelect(item.segmentIndex!), 0);
+        }
+        return;
+      }
+
+      if (item.source === 'node_strength' && item.nodeId) {
+        setViewMode('mindmap');
+        const node = depGraph[item.nodeId];
+        if (!node) return;
+        const nodeType = (node.type as ArgumentClassification) || 'discussion';
+        const nodeText = node.text || node.prompt || '';
+        setTimeout(() => {
+          handleNodeContentClick({
+            nodeId: item.nodeId!,
+            nodeText,
+            nodeType,
+          });
+        }, 0);
+        return;
+      }
+
+      if (item.source === 'edge_coherence' && item.nodeId && item.targetNodeId) {
+        setViewMode('mindmap');
+        const sourceNode = depGraph[item.nodeId];
+        const targetNode = depGraph[item.targetNodeId];
+        if (!sourceNode || !targetNode) return;
+        const edgeData: EdgeClickData = {
+          edgeId: `${item.nodeId}-${item.targetNodeId}`,
+          sourceId: item.nodeId,
+          targetId: item.targetNodeId,
+          sourceText: sourceNode.text || sourceNode.prompt || '',
+          targetText: targetNode.text || targetNode.prompt || '',
+          sourceType: (sourceNode.type as ArgumentClassification) || 'discussion',
+          targetType: (targetNode.type as ArgumentClassification) || 'discussion',
+          coherenceScore: item.coherenceScore ?? 0.5,
+        };
+        setTimeout(() => handleEdgeClick(edgeData), 0);
+      }
+    },
+    [depGraph, handleFeedbackBubbleSelect, handleNodeContentClick, handleEdgeClick]
+  );
 
   // Handle updating segment text from isolated segment panel
   const handleUpdateSegmentText = useCallback((segmentId: string, newText: string) => {
@@ -926,6 +1065,10 @@ export default function WorkspacePage() {
     setPendingTextSync(true);
   };
 
+  // Forward-ref to handleSuggestGraph so that handleAnalyzeSegments (defined
+  // before it) can call it without creating a cyclic dependency.
+  const handleSuggestGraphRef = useRef<((segs?: Segment[]) => Promise<void>) | null>(null);
+
   const handleAnalyzeSegments = useCallback(async () => {
     if (!draftContent.trim()) {
       setError("Please enter text before running analysis.");
@@ -942,7 +1085,12 @@ export default function WorkspacePage() {
         queueSave(next);
       }
       setError(null);
-      setFeedback("Text annotated successfully.");
+      setFeedback("Text annotated. Building mind map…");
+      // Auto-sync the mind map immediately after analysis succeeds. We pass
+      // `result` directly because `segments` state hasn't propagated yet.
+      handleSuggestGraphRef.current?.(result).catch((err) => {
+        console.error('Auto-sync after analyze failed:', err);
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to analyze text.");
     } finally {
@@ -960,17 +1108,18 @@ export default function WorkspacePage() {
   }, [autoAnalyzeQueued, analyzingSegments, handleAnalyzeSegments]);
 
 
-  const handleSuggestGraph = useCallback(async () => {
+  const handleSuggestGraph = useCallback(async (segmentsOverride?: Segment[]) => {
+    const effectiveSegments = segmentsOverride ?? segments;
     if (lockMapping && depGraph && Object.keys(depGraph).length > 0 && Object.keys(segmentNodeMap).length > 0) {
       setFeedback("Mapping locked: using existing mind map.");
       setPendingTextSync(false);
       return;
     }
-    if (segments.length === 0) {
+    if (effectiveSegments.length === 0) {
       setError("Run the analyzer to produce segments first.");
       return;
     }
-    const payloadSegments = prepareSegmentsForPlanning(draftContent, segments);
+    const payloadSegments = prepareSegmentsForPlanning(draftContent, effectiveSegments);
     setGraphSyncing(true);
     try {
       if (user && currentDraft) {
@@ -1009,6 +1158,11 @@ export default function WorkspacePage() {
       setGraphSyncing(false);
     }
   }, [currentDraft, depGraph, draftContent, lockMapping, queueSave, segmentNodeMap, segments, setCurrentDraft, syncPlanState, user]);
+
+  // Keep the forward-ref in sync so handleAnalyzeSegments can trigger auto-sync.
+  useEffect(() => {
+    handleSuggestGraphRef.current = handleSuggestGraph;
+  }, [handleSuggestGraph]);
 
   useEffect(() => {
     if (!lazyUpdate || !pendingTextSync) return;
@@ -1425,13 +1579,24 @@ export default function WorkspacePage() {
           <div className="sticky top-6 flex flex-col h-[calc(100vh-3rem)] rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
             <div className="px-4 py-3 border-b bg-gray-50 flex justify-between items-center">
               <div className="flex gap-4">
-                <button 
+                <button
+                  onClick={() => setViewMode('priority')}
+                  className={`pb-1 px-1 flex items-center gap-1 ${viewMode === 'priority' ? 'border-b-2 border-blue-600 text-blue-600' : 'text-gray-600'}`}
+                >
+                  Revision Priority
+                  {priorityItems.length > 0 && (
+                    <span className="ml-1 text-[10px] font-semibold bg-red-500 text-white rounded-full px-1.5 py-0.5 leading-none">
+                      {priorityItems.length}
+                    </span>
+                  )}
+                </button>
+                <button
                   onClick={() => setViewMode('mindmap')}
                   className={`pb-1 px-1 ${viewMode === 'mindmap' ? 'border-b-2 border-blue-600 text-blue-600' : 'text-gray-600'}`}
                 >
                   Argument Mind Map
                 </button>
-                <button 
+                <button
                   onClick={() => setViewMode('feedback')}
                   className={`pb-1 px-1 ${viewMode === 'feedback' ? 'border-b-2 border-blue-600 text-blue-600' : 'text-gray-600'}`}
                 >
@@ -1440,7 +1605,7 @@ export default function WorkspacePage() {
               </div>
               <div className="flex gap-2">
                 <button
-                  onClick={handleSuggestGraph}
+                  onClick={() => handleSuggestGraph()}
                   disabled={graphSyncing || viewMode !== 'mindmap'}
                   className="px-3 py-1.5 bg-white border rounded text-xs font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50"
                 >
@@ -1449,7 +1614,12 @@ export default function WorkspacePage() {
               </div>
             </div>
             <div className="flex-1 relative bg-gray-50">
-              {viewMode === 'mindmap' ? (
+              {viewMode === 'priority' ? (
+                <RevisionPriorityPanel
+                  items={priorityItems}
+                  onJumpToItem={handlePriorityJump}
+                />
+              ) : viewMode === 'mindmap' ? (
                 <MindMapGraph
                   graph={depGraph}
                   activeNodeId={activeNodeId}

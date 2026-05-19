@@ -10,7 +10,27 @@ except ImportError:
     OpenAI = None
 from flask import Flask, redirect, render_template, request, url_for, make_response, jsonify
 from flask_cors import CORS, cross_origin
+
+# ── DNS override for MongoDB Atlas SRV resolution ────────────────────────────
+# On Windows, dnspython sometimes pulls a malformed nameserver list from the
+# system (e.g. '; ;') which makes mongodb+srv:// connections fail with
+# "nameserver ; is not a dns.nameserver.Nameserver instance".
+# Force public resolvers so SRV lookups always succeed.
+import dns.resolver
+dns.resolver.default_resolver = dns.resolver.Resolver(configure=False)
+dns.resolver.default_resolver.nameservers = ['8.8.8.8', '1.1.1.1']
+
 from pymongo import MongoClient
+
+# Force dnspython to use public DNS servers for SRV record resolution.
+# Windows can return malformed nameserver entries (e.g. ";") which break the
+# default resolver when connecting to mongodb+srv:// URIs.
+try:
+    import dns.resolver
+    dns.resolver.default_resolver = dns.resolver.Resolver(configure=False)
+    dns.resolver.default_resolver.nameservers = ["8.8.8.8", "1.1.1.1"]
+except Exception as _dns_err:
+    print("Warning: failed to configure dnspython resolver:", _dns_err)
 
 app = Flask(__name__)
 cors = CORS(app)
@@ -137,6 +157,14 @@ def _normalize_segment_labels(payload_segments, allowed_labels, max_key_points=3
         "keyword": "key",
         "example": "support",
         "evidence": "support",
+        "counterargument": "counter",
+        "rebuttal": "counter",
+        "refute": "counter_evidence",
+        "refutation": "counter_evidence",
+        "counterevidence": "counter_evidence",
+        "counter-evidence": "counter_evidence",
+        "summary": "conclusion",
+        "closing": "conclusion",
     }
     normalized = []
     paragraph_key_counts = {}
@@ -196,6 +224,8 @@ LABEL_GROUPS = {
     "support": {"support", "evidence", "example"},
     "discussion": {"discussion", "analysis", "elaboration"},
     "counter": {"counter", "counterargument", "rebuttal"},
+    "counter_evidence": {"counter_evidence", "counterevidence", "counter-evidence", "refute", "refutation"},
+    "conclusion": {"conclusion", "summary", "closing"},
 }
 
 LABEL_TO_NODE_TYPE = {
@@ -204,6 +234,8 @@ LABEL_TO_NODE_TYPE = {
     "support": "supportedBy",
     "discussion": "elaboratedBy",
     "counter": "attackedBy",
+    "counter_evidence": "attackedBy",
+    "conclusion": "featuredBy",
 }
 
 
@@ -1505,7 +1537,9 @@ def analyze_segments():
         "support",
         "evidence",
         "discussion",
-        "counter"
+        "counter",
+        "counter_evidence",
+        "conclusion"
     ]
     allowed_labels_str = ", ".join(allowed_labels)
     # Increased max limit to prevent truncation of long texts
@@ -1513,20 +1547,124 @@ def analyze_segments():
     sentences, chunks = _split_sentences_with_offsets(text, max_sentences=25)
 
     def _analyze_chunk(chunk_text, sentence_cap):
-        system_prompt = """You are VISAR, an expert argumentative-writing analyst. Label sentences so writers can convert plans into mind maps."""
-        user_prompt = f"""Text:
+        system_prompt = """You are VISAR, an expert in argumentative essay analysis (Toulmin model). Your job is to label every sentence in a student's essay with EXACTLY one structural role so the writer can convert their prose into a mind map.
+
+You MUST follow the label definitions below precisely. Pay attention to the boundary cases — these are where most mistakes happen."""
+
+        user_prompt = f"""Text to analyse:
 <<<{chunk_text}>>>
 
-Guidelines:
-- Split the passage into complete sentences (ends with ., ?, !, ；, 。, ！ or a blank line). Each sentence gets EXACTLY one label.
-- Allowed labels: [{allowed_labels_str}]. Treat evidence/examples as SUPPORT. Only mark a sentence as KEY when it introduces a new major angle (no more than two keys per paragraph). Prefer SUPPORT or DISCUSSION when unsure.
-- Use COUNTER only when the sentence clearly rebuts or anticipates an opposing viewpoint. Do NOT use COUNTER for mere contrasts or examples (like "unlike X, Y does...").
-- Provide start/end offsets relative to the provided text after trimming whitespace around each sentence.
-- Respond with JSON only, e.g.
+═══════════════════════════════════════════════════════════════
+LABEL DEFINITIONS — read carefully before labelling
+═══════════════════════════════════════════════════════════════
+
+1. **main** — The author's OPENING thesis (the central claim stated near
+   the start of the essay).
+   • The opening sentence(s) that state the writer's overall position
+     (e.g. "I believe X is necessary because Y, Z, and W").
+   ✗ Do NOT use `main` for closing summary sentences — those are `conclusion`.
+   ✗ Do NOT use `main` for sub-arguments introduced mid-essay — those are `key`.
+
+2. **conclusion** — The CLOSING summary that wraps up the essay.
+   • Closing sentences that summarise / restate the overall position
+     at the END of the essay.
+   • Markers: "In conclusion,", "To sum up,", "Overall,", "In summary,",
+     "Therefore, [thesis] should be [recommendation]".
+   • The ENTIRE final paragraph is usually `conclusion` — including
+     restated claims, summarising statements, and final recommendations.
+   ✓ "In conclusion, banning smartphones helps students concentrate." → conclusion
+   ✓ "Schools should set clear rules to limit phone use." → conclusion
+     (final recommendation, still part of the closing)
+   ✗ Do NOT split the conclusion into `main` + `key` — keep them all as
+     `conclusion`.
+
+3. **key** — A new sub-argument supporting the main thesis (in BODY
+   paragraphs, NOT the conclusion).
+   • Typically opens a body paragraph.
+   • Markers: "Firstly,", "Secondly,", "Moreover,", "Another reason is",
+     "One key point is".
+   • Maximum 2 per paragraph.
+   ✗ Do NOT label every topic sentence as `key` — only when it
+     introduces a NEW major angle.
+   ✗ Do NOT label sentences in the conclusion paragraph as `key`.
+
+4. **support** — Facts, data, examples, studies, or summarising
+   sentences that BACK UP a `key` point.
+   • Markers: "For example,", "A 2024 study found...", "Research shows...",
+     "For instance,", numbers/percentages, named studies/institutions.
+   • ALSO INCLUDE summary sentences inside an evidence block
+     (e.g. "Therefore, limiting phones helps students focus.").
+   ✓ Three consecutive evidence sentences are all `support`.
+
+5. **counter** — A sentence that ANTICIPATES or STATES an opposing
+   viewpoint that the author will then refute.
+   • Markers: "However, opponents argue...", "Supporters of X claim...",
+     "One might object that...", "Critics contend...".
+   ✗ Do NOT use `counter` for mere contrasts ("Unlike X, Y is...").
+   ✗ Do NOT use `counter` for the AUTHOR's own concession or rebuttal.
+
+6. **counter_evidence** — Facts/examples cited BY the opposing side.
+   • Same shape as `support` but supporting the opposing viewpoint.
+   • Markers: "Opponents point to a study showing...", "Critics cite the
+     case of...".
+   • Often appears RIGHT AFTER a `counter` sentence.
+
+7. **discussion** — The author's REBUTTAL of a counter, a CONCESSION,
+   ANALYSIS, or a LINKING sentence between ideas.
+   • Markers: "While this is true, ...", "This shows that...",
+     "It is worth noting that...", "Although X, Y...".
+   ✓ Use this for sentences that REFUTE a `counter` ("While this is true,
+     these benefits can be achieved through controlled use").
+   ✗ Do NOT use `discussion` as a default — pick the most specific label.
+
+8. **draft** — Incomplete or unclassifiable content (rarely used).
+
+═══════════════════════════════════════════════════════════════
+WORKED EXAMPLE — study this carefully
+═══════════════════════════════════════════════════════════════
+
+Sentence: "I believe strict restrictions on phone use are necessary."
+→ main (opening thesis at start of essay)
+
+Sentence: "Firstly, smartphones are major distractions during lessons."
+→ key (introduces a body sub-argument with "Firstly")
+
+Sentence: "A 2024 study by Cambridge found students without phones scored 15% higher."
+→ support (cites a study with data)
+
+Sentence: "Limiting phones helps students stay focused."
+→ support (summarises the evidence block — STILL counts as support)
+
+Sentence: "However, supporters argue that phones are useful learning tools."
+→ counter ("However, supporters argue" = opposing view)
+
+Sentence: "While this is true, these benefits can be achieved through controlled use."
+→ discussion (author's rebuttal of the counter — NOT counter itself)
+
+Sentence: "In conclusion, banning smartphones helps students concentrate."
+→ conclusion (closing summary — NOT main, NOT key)
+
+Sentence: "Schools should set clear rules to limit phone use during lessons."
+→ conclusion (final recommendation — still part of the conclusion paragraph)
+
+═══════════════════════════════════════════════════════════════
+RULES
+═══════════════════════════════════════════════════════════════
+
+• Split the passage into complete sentences (ends with . ? ! 。 ！ ？ or
+  blank line). Each sentence gets EXACTLY one label.
+• Allowed labels: [{allowed_labels_str}].
+• If you see "In conclusion", "To sum up", "Overall", "In summary" or any
+  closing marker, EVERY sentence from that point until the end of the
+  text should be `conclusion`.
+• Provide start/end character offsets relative to the provided text.
+• Provide a short `reason` (≤15 words) explaining your choice.
+• Respond with JSON ONLY (no prose, no markdown fences). Format:
 [
-  {{"label":"main","text":"Education matters.","reason":"States the thesis.","start":0,"end":20}},
-  {{"label":"support","text":"It increases wages.","reason":"Evidence.","start":21,"end":50}}
+  {{"label":"main","text":"...","reason":"Opening thesis","start":0,"end":40}},
+  {{"label":"key","text":"...","reason":"Introduces sub-argument","start":41,"end":80}}
 ]
+
 Limit the array to {sentence_cap} items."""
         response = chat_completion(
           messages=[

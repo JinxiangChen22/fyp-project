@@ -444,6 +444,7 @@ function buildMindMap(
   // Group segments by classification type
   const groupedByType: Record<ArgumentClassification, number[]> = {
     main_argument: [],
+    conclusion: [],
     key_point: [],
     supporting_evidence: [],
     discussion: [],
@@ -875,6 +876,7 @@ export function exportToMarkdown(result: AnalysisResult): string {
   // Group segments by classification
   const grouped: Record<ArgumentClassification, TextSegment[]> = {
     main_argument: [],
+    conclusion: [],
     key_point: [],
     supporting_evidence: [],
     discussion: [],

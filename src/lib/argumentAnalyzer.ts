@@ -14,9 +14,10 @@ import { DependencyGraph, DependencyNode } from './types';
 // Types
 // ============================================================================
 
-export type ClassificationType = 
+export type ClassificationType =
   | 'main_argument'      // 主要论点 - 紫色
-  | 'key_point'          // 关键点 - 蓝色  
+  | 'conclusion'         // 结论 - 棕色
+  | 'key_point'          // 关键点 - 蓝色
   | 'supporting_evidence'// 支持证据 - 绿色
   | 'discussion'         // 讨论点 - 黄色
   | 'counter_argument'   // 反对论点 - 橙色
@@ -36,6 +37,12 @@ export const CLASSIFICATION_STYLES: Record<ClassificationType, ClassificationCol
     border: '#9333ea',
     text: '#7c3aed',
     highlight: 'rgba(147, 51, 234, 0.3)'
+  },
+  conclusion: {
+    bg: 'rgba(146, 64, 14, 0.15)',
+    border: '#92400E',
+    text: '#78350F',
+    highlight: 'rgba(146, 64, 14, 0.3)'
   },
   key_point: {
     bg: 'rgba(59, 130, 246, 0.15)',
@@ -77,6 +84,7 @@ export const CLASSIFICATION_STYLES: Record<ClassificationType, ClassificationCol
 
 export const CLASSIFICATION_LABELS: Record<ClassificationType, string> = {
   main_argument: 'Main Argument',
+  conclusion: 'Conclusion',
   key_point: 'Key Point',
   supporting_evidence: 'Supporting Evidence',
   discussion: 'Discussion',
@@ -686,6 +694,7 @@ function buildMindMapFromSegments(segments: AnalyzedSegment[]): BuildResult {
   // Group segments by classification
   const groups: Record<ClassificationType, AnalyzedSegment[]> = {
     main_argument: [],
+    conclusion: [],
     key_point: [],
     supporting_evidence: [],
     discussion: [],

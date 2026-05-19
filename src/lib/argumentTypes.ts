@@ -1,29 +1,31 @@
 /**
  * VISAR-style Argument Classification System
  * Based on Toulmin's argument model and the VISAR paper
- * 
- * 7 Classification Categories:
- * 1. Main Argument (Purple) - Core thesis/theme
- * 2. Key Points (Blue) - Supporting statements for main argument
- * 3. Supporting Evidence (Green) - Facts, statistics, research
- * 4. Discussion Points (Yellow) - Detailed exploration, connections
- * 5. Counter Arguments (Orange) - Opposing viewpoints
- * 6. Counter Evidence (Red) - Facts opposing the arguments
- * 7. Draft Points (Gray) - Preliminary/incomplete content
+ *
+ * 8 Classification Categories:
+ * 1. Main Argument (Purple) - Core thesis/theme (opening)
+ * 2. Conclusion (Brown) - Closing summary that wraps the essay
+ * 3. Key Points (Blue) - Supporting statements for main argument
+ * 4. Supporting Evidence (Green) - Facts, statistics, research
+ * 5. Discussion Points (Yellow) - Detailed exploration, connections
+ * 6. Counter Arguments (Orange) - Opposing viewpoints
+ * 7. Counter Evidence (Red) - Facts opposing the arguments
+ * 8. Draft Points (Gray) - Preliminary/incomplete content
  */
 
 // ============================================================================
 // Classification Types
 // ============================================================================
 
-export type ArgumentClassification = 
-  | 'main_argument'      // Purple - Core thesis
-  | 'key_point'          // Blue - Supporting statements
-  | 'supporting_evidence'// Green - Facts, data, research
+export type ArgumentClassification =
+  | 'main_argument'      // Purple - Opening thesis
+  | 'conclusion'         // Brown  - Closing summary
+  | 'key_point'          // Blue   - Supporting statements
+  | 'supporting_evidence'// Green  - Facts, data, research
   | 'discussion'         // Yellow - Exploration, connections
   | 'counter_argument'   // Orange - Opposing viewpoints
-  | 'counter_evidence'   // Red - Opposing facts
-  | 'draft';             // Gray - Incomplete content
+  | 'counter_evidence'   // Red    - Opposing facts
+  | 'draft';             // Gray   - Incomplete content
 
 export interface ClassificationConfig {
   id: ArgumentClassification;
@@ -45,6 +47,16 @@ export const CLASSIFICATION_CONFIG: Record<ArgumentClassification, Classificatio
     bgColor: '#F3E8FF',
     borderColor: '#8B5CF6',
     textColor: '#6B21A8',
+    nodeShape: 'rectangle'
+  },
+  conclusion: {
+    id: 'conclusion',
+    label: 'Conclusion',
+    description: 'Closing summary that wraps the essay',
+    color: '#92400E',      // Brown
+    bgColor: '#FEF3C7',
+    borderColor: '#92400E',
+    textColor: '#78350F',
     nodeShape: 'rectangle'
   },
   key_point: {
@@ -265,6 +277,8 @@ export function getAllowedChildTypes(parentType: ArgumentClassification): Argume
   switch (parentType) {
     case 'main_argument':
       return ['key_point', 'counter_argument', 'discussion'];
+    case 'conclusion':
+      return [];  // Conclusions are leaf nodes — they wrap up, not branch out
     case 'key_point':
       return ['supporting_evidence', 'discussion', 'counter_argument'];
     case 'supporting_evidence':

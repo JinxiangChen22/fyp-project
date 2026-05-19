@@ -296,6 +296,7 @@ export const HighlightEditor: React.FC<HighlightEditorProps> = ({
     const total = segments.length;
     const byType: Record<ArgumentClassification, number> = {
       main_argument: 0,
+      conclusion: 0,
       key_point: 0,
       supporting_evidence: 0,
       discussion: 0,
